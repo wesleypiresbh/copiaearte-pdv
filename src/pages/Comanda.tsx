@@ -1,4 +1,5 @@
-import { useState, KeyboardEvent, useCallback } from 'react'
+import { useState, useCallback } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
@@ -11,7 +12,6 @@ function useEnterToNext() {
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Enter') return
     if (e.currentTarget.tagName === 'BUTTON') return
-
     e.preventDefault()
     const table = (e.currentTarget as HTMLElement).closest('table')
     if (!table) return
@@ -29,7 +29,6 @@ function useEnterToNext() {
       }
     }
   }, [])
-
   return handleKeyDown
 }
 
@@ -68,16 +67,16 @@ const ACABAMENTO_INPUT_LIVRE = ['Bastão', 'Canaleta', 'Ilhós', 'Corte', 'Vinco
 
 const servicosConfig: Record<Categoria, ServicoConfig[]> = {
   impressao: [
-    { nome: 'Cópia',             formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Impressão AP',      formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Impres. Couchê',    formatos: ['A4', 'A3', 'A3+', 'Personalizado'],                              gramaturas: ['90gr', '115gr', '150gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Impressão Vinil',   formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P&B', 'Cor'] },
-    { nome: 'Impressão Adesivo', formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P&B', 'Cor'] },
+    { nome: 'Cópia',             formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'],  opcoes: ['P &B', 'Cor'] },
+    { nome: 'Impressão AP',      formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'], opcoes: ['P &B', 'Cor'] },
+    { nome: 'Impres. Couchê',    formatos: ['A4', 'A3', 'A3+', 'Personalizado'],                              gramaturas: ['90gr', '115gr', '150gr', 'Personalizado'], opcoes: ['P &B', 'Cor'] },
+    { nome: 'Impressão Vinil',   formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P &B', 'Cor'] },
+    { nome: 'Impressão Adesivo', formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P &B', 'Cor'] },
   ],
   plotagem: [
-    { nome: 'Plotagem AP',    formatos: ['A0', 'A1', 'A2', 'A3', 'Personalizado'], gramaturas: [], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Plotagem Gloss', formatos: ['A0', 'A1', 'A2', 'A3', 'Personalizado'], gramaturas: [], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Banner Lona',    formatos: ['90x200cm', '100x200cm', 'Personalizado'], gramaturas: [], opcoes: ['P&B', 'Cor'] },
+    { nome: 'Plotagem AP',    formatos: ['A0', 'A1', 'A2', 'A3', 'Personalizado'], gramaturas: [], opcoes: ['P &B', 'Cor'] },
+    { nome: 'Plotagem Gloss', formatos: ['A0', 'A1', 'A2', 'A3', 'Personalizado'], gramaturas: [], opcoes: ['P &B', 'Cor'] },
+    { nome: 'Banner Lona',    formatos: ['90x200cm', '100x200cm', 'Personalizado'], gramaturas: [], opcoes: ['P &B', 'Cor'] },
   ],
   acabamento: [
     { nome: 'Encadernação',  formatos: ['Espiral', 'Capa Dura', 'Wire-O', 'Caneco'],    gramaturas: [], opcoes: ['Tipo 01', 'Tipo 02', 'Tipo 03', 'Tipo 04'] },
@@ -89,7 +88,7 @@ const servicosConfig: Record<Categoria, ServicoConfig[]> = {
     { nome: 'Vinco',         formatos: [], gramaturas: [], opcoes: [] },
   ],
   digital: [
-    { nome: 'Scanner', formatos: ['A4', 'A3', 'Livro', 'Documento'], gramaturas: [], opcoes: ['P&B', 'Cor', 'Escala de Cinza'] },
+    { nome: 'Scanner', formatos: ['A4', 'A3', 'Livro', 'Documento'], gramaturas: [], opcoes: ['P &B', 'Cor', 'Escala de Cinza'] },
   ],
   papelaria: [
     { nome: 'Caneta Bic trad. Preta',    formatos: [], gramaturas: [], opcoes: [] },
@@ -127,7 +126,6 @@ export default function Comanda() {
   const { perfil, session } = useAuth()
   const navigate = useNavigate()
   const enterToNext = useEnterToNext()
-
   const [activeTab, setActiveTab] = useState<Categoria>('impressao')
   const [carrinho, setCarrinho] = useState<ItemCarrinho[]>([])
   const [cliente, setCliente] = useState('')
@@ -148,7 +146,6 @@ export default function Comanda() {
     const qtd = parseInt(qtdStr) || 0
     const valorUnit = parseFloat(valorStr.replace(',', '.')) || 0
     if (qtd <= 0 || valorUnit < 0) return
-
     const novoItem: ItemCarrinho = {
       id: Math.random().toString(36).substring(2, 9),
       nome: servicoNome || 'Papelaria',
@@ -189,7 +186,6 @@ export default function Comanda() {
     const qtd = parseInt(item.quantidade) || 0
     const valorUnit = parseFloat(item.unitario.replace(',', '.')) || 0
     if (!item.descricao.trim() || qtd <= 0 || valorUnit <= 0) return
-
     const novoItem: ItemCarrinho = {
       id: Math.random().toString(36).substring(2, 9),
       nome: item.descricao,
@@ -239,7 +235,6 @@ export default function Comanda() {
         valor_unitario: item.unitario,
         valor_total: item.total,
       }))
-
       const { error: itensError } = await supabase.from('comanda_itens').insert(itensParaInserir)
       if (itensError) throw itensError
 
@@ -426,7 +421,6 @@ function LinhaServico({
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void
 }) {
   const inputLivre = categoria === 'acabamento' && ACABAMENTO_INPUT_LIVRE.includes(servico.nome)
-
   const [formato, setFormato] = useState(servico.formatos[0] || '')
   const [medidaFormato, setMedidaFormato] = useState('')
   const [gramatura, setGramatura] = useState(servico.gramaturas[0] || '')
@@ -445,7 +439,6 @@ function LinhaServico({
     const tipoCorFinal = inputLivre
       ? medidaTipoCor
       : (tipoCor === 'Personalizado' ? medidaTipoCor : tipoCor)
-
     onAdd(servico.nome, formatoFinal, gramaturaFinal, tipoCorFinal, quantidade, valorUnit)
     setQuantidade('1')
     setValorUnit(precoBase.toFixed(2).replace('.', ','))
@@ -462,7 +455,6 @@ function LinhaServico({
     const unitNum = parseFloat(valorUnit.replace(',', '.')) || 0
     const total = qtdNum * unitNum
     const totalFormatado = total.toFixed(2).replace('.', ',')
-
     return (
       <tr className="hover:bg-gray-50 transition-colors">
         <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
@@ -511,7 +503,6 @@ function LinhaServico({
   return (
     <tr className="hover:bg-gray-50 transition-colors">
       <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
-
       {/* COLUNA FORMATO */}
       <td className="p-3">
         {inputLivre ? (
@@ -538,7 +529,6 @@ function LinhaServico({
           </select>
         )}
       </td>
-
       {/* COLUNA GRAMATURA (só impressão) */}
       {categoria === 'impressao' && (
         <td className="p-3">
@@ -558,7 +548,6 @@ function LinhaServico({
           )}
         </td>
       )}
-
       {/* COLUNA TIPO / COR */}
       <td className="p-3">
         {inputLivre ? (
@@ -585,7 +574,6 @@ function LinhaServico({
           </select>
         )}
       </td>
-
       <td className="p-3">
         <input type="number" min="1" value={quantidade} onChange={e => setQuantidade(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center" />
       </td>

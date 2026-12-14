@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Save, Shield, User, Plus, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, Shield, User, Plus, Pencil, Trash2, X, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 
@@ -21,9 +21,16 @@ export default function Usuarios() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [userToDelete, setUserToDelete] = useState<Profile | null>(null)
-  
+
   // Formulários
-  const [formData, setFormData] = useState({ id: '', nome: '', email: '', password: '', role: 'atendente' })
+  const [formData, setFormData] = useState<{
+    id: string;
+    nome: string;
+    email: string;
+    password?: string;
+    role: string;
+  }>({ id: '', nome: '', email: '', password: '', role: 'atendente' })
+
   const [erro, setErro] = useState<string | null>(null)
 
   useEffect(() => {
@@ -39,16 +46,16 @@ export default function Usuarios() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     setErro(null)
-    if (formData.password.length < 6) return setErro("A senha deve ter no mínimo 6 caracteres.")
-    
+    if (formData.password && formData.password.length < 6) {
+      return setErro("A senha deve ter no mínimo 6 caracteres.")
+    }
     setSalvando(true)
     const { error } = await supabase.rpc('admin_create_user', {
       new_email: formData.email,
-      new_password: formData.password,
+      new_password: formData.password || '',
       new_name: formData.nome,
       new_role: formData.role
     })
-
     if (error) {
       setErro(error.message)
     } else {
@@ -63,12 +70,10 @@ export default function Usuarios() {
     e.preventDefault()
     setErro(null)
     setSalvando(true)
-
     const { error } = await supabase
       .from('profiles')
       .update({ nome: formData.nome, role: formData.role })
       .eq('id', formData.id)
-
     if (error) {
       setErro(error.message)
     } else {
@@ -81,9 +86,7 @@ export default function Usuarios() {
   const handleDelete = async () => {
     if (!userToDelete) return
     setSalvando(true)
-
     const { error } = await supabase.rpc('admin_delete_user', { target_user_id: userToDelete.id })
-
     if (error) {
       alert("Erro ao excluir: " + error.message)
     } else {
@@ -104,8 +107,12 @@ export default function Usuarios() {
           <Link to="/" className="inline-flex items-center gap-2 text-blue-600 hover:underline font-medium">
             <ArrowLeft size={18} /> Voltar
           </Link>
-          <button 
-            onClick={() => { setFormData({ id: '', nome: '', email: '', password: '', role: 'atendente' }); setErro(null); setIsCreateOpen(true); }}
+          <button
+            onClick={() => {
+              setFormData({ id: '', nome: '', email: '', password: '', role: 'atendente' })
+              setErro(null)
+              setIsCreateOpen(true)
+            }}
             className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md font-bold flex items-center gap-2 transition-colors shadow-sm"
           >
             <Plus size={18} /> Novo Usuário
@@ -120,7 +127,6 @@ export default function Usuarios() {
               <p className="text-sm text-gray-500">Adicione, edite ou remova membros da equipe.</p>
             </div>
           </div>
-
           <div className="p-6 overflow-x-auto">
             {carregando ? (
               <p className="text-center text-gray-500 py-8">Carregando...</p>
@@ -143,23 +149,27 @@ export default function Usuarios() {
                       <td className="p-3 text-gray-600">{user.email}</td>
                       <td className="p-3">
                         <span className={`px-2 py-1 rounded-full text-xs font-bold capitalize
-                          ${user.role === 'gerente' ? 'bg-purple-100 text-purple-700' : 
+                          ${user.role === 'gerente' ? 'bg-purple-100 text-purple-700' :
                             user.role === 'caixa' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
                           {user.role}
                         </span>
                       </td>
                       <td className="p-3 flex justify-center gap-2">
-                        <button 
-                          onClick={() => { setFormData(user); setErro(null); setIsEditOpen(true); }}
-                          disabled={user.id === meuPerfil.id} // Não pode editar a si mesmo por aqui para evitar lockout
+                        <button
+                          onClick={() => {
+                            setFormData({ ...user, password: '' })
+                            setErro(null)
+                            setIsEditOpen(true)
+                          }}
+                          disabled={user.id === (meuPerfil as Profile)?.id}
                           className="p-1.5 text-blue-600 hover:bg-blue-50 rounded disabled:opacity-30"
                           title="Editar"
                         >
                           <Pencil size={16} />
                         </button>
-                        <button 
+                        <button
                           onClick={() => setUserToDelete(user)}
-                          disabled={user.id === meuPerfil.id}
+                          disabled={user.id === (meuPerfil as Profile)?.id}
                           className="p-1.5 text-red-600 hover:bg-red-50 rounded disabled:opacity-30"
                           title="Excluir"
                         >
@@ -181,33 +191,67 @@ export default function Usuarios() {
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
             <div className="bg-gray-50 p-4 border-b border-gray-200 flex justify-between items-center">
               <h3 className="font-bold text-gray-800">Novo Usuário</h3>
-              <button onClick={() => setIsCreateOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+              <button onClick={() => setIsCreateOpen(false)} className="text-gray-400 hover:text-gray-600">
+                <X size={20} />
+              </button>
             </div>
             <form onSubmit={handleCreate} className="p-6 space-y-4">
               {erro && <div className="bg-red-100 text-red-700 p-2 rounded text-sm text-center">{erro}</div>}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
-                <input required type="text" value={formData.nome} onChange={e => setFormData({...formData, nome: e.target.value})} className="w-full px-3 py-2 border rounded-md" />
+                <input
+                  required
+                  type="text"
+                  value={formData.nome}
+                  onChange={e => setFormData({ ...formData, nome: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
-                <input required type="email" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} className="w-full px-3 py-2 border rounded-md" />
+                <input
+                  required
+                  type="email"
+                  value={formData.email}
+                  onChange={e => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Senha (mín. 6 caracteres)</label>
-                <input required type="password" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} className="w-full px-3 py-2 border rounded-md" />
+                <input
+                  required
+                  type="password"
+                  value={formData.password || ''}
+                  onChange={e => setFormData({ ...formData, password: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Cargo</label>
-                <select value={formData.role} onChange={e => setFormData({...formData, role: e.target.value as any})} className="w-full px-3 py-2 border rounded-md">
+                <select
+                  value={formData.role}
+                  onChange={e => setFormData({ ...formData, role: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                >
                   <option value="atendente">Atendente</option>
                   <option value="caixa">Caixa</option>
                   <option value="gerente">Gerente</option>
                 </select>
               </div>
               <div className="pt-4 flex gap-3">
-                <button type="button" onClick={() => setIsCreateOpen(false)} className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-50">Cancelar</button>
-                <button type="submit" disabled={salvando} className="flex-1 py-2 bg-green-600 text-white rounded-md font-bold hover:bg-green-700 disabled:opacity-50">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvando}
+                  className="flex-1 py-2 bg-green-600 text-white rounded-md font-bold hover:bg-green-700 disabled:opacity-50"
+                >
                   {salvando ? 'Criando...' : 'Criar Usuário'}
                 </button>
               </div>
@@ -222,29 +266,56 @@ export default function Usuarios() {
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
             <div className="bg-gray-50 p-4 border-b border-gray-200 flex justify-between items-center">
               <h3 className="font-bold text-gray-800">Editar Usuário</h3>
-              <button onClick={() => setIsEditOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+              <button onClick={() => setIsEditOpen(false)} className="text-gray-400 hover:text-gray-600">
+                <X size={20} />
+              </button>
             </div>
             <form onSubmit={handleEdit} className="p-6 space-y-4">
               {erro && <div className="bg-red-100 text-red-700 p-2 rounded text-sm text-center">{erro}</div>}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
-                <input required type="text" value={formData.nome} onChange={e => setFormData({...formData, nome: e.target.value})} className="w-full px-3 py-2 border rounded-md" />
+                <input
+                  required
+                  type="text"
+                  value={formData.nome}
+                  onChange={e => setFormData({ ...formData, nome: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">E-mail (Não editável)</label>
-                <input disabled type="email" value={formData.email} className="w-full px-3 py-2 border rounded-md bg-gray-100 text-gray-500" />
+                <input
+                  disabled
+                  type="email"
+                  value={formData.email}
+                  className="w-full px-3 py-2 border rounded-md bg-gray-100 text-gray-500"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Cargo</label>
-                <select value={formData.role} onChange={e => setFormData({...formData, role: e.target.value as any})} className="w-full px-3 py-2 border rounded-md">
+                <select
+                  value={formData.role}
+                  onChange={e => setFormData({ ...formData, role: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                >
                   <option value="atendente">Atendente</option>
                   <option value="caixa">Caixa</option>
                   <option value="gerente">Gerente</option>
                 </select>
               </div>
               <div className="pt-4 flex gap-3">
-                <button type="button" onClick={() => setIsEditOpen(false)} className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-50">Cancelar</button>
-                <button type="submit" disabled={salvando} className="flex-1 py-2 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 disabled:opacity-50">
+                <button
+                  type="button"
+                  onClick={() => setIsEditOpen(false)}
+                  className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvando}
+                  className="flex-1 py-2 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 disabled:opacity-50"
+                >
                   {salvando ? 'Salvando...' : 'Salvar Alterações'}
                 </button>
               </div>
@@ -267,15 +338,23 @@ export default function Usuarios() {
               </p>
             </div>
             <div className="bg-gray-50 p-4 flex gap-3">
-              <button onClick={() => setUserToDelete(null)} className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-100 font-medium">Cancelar</button>
-              <button onClick={handleDelete} disabled={salvando} className="flex-1 py-2 bg-red-600 text-white rounded-md font-bold hover:bg-red-700 disabled:opacity-50">
+              <button
+                onClick={() => setUserToDelete(null)}
+                className="flex-1 py-2 border rounded-md text-gray-700 hover:bg-gray-100 font-medium"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={salvando}
+                className="flex-1 py-2 bg-red-600 text-white rounded-md font-bold hover:bg-red-700 disabled:opacity-50"
+              >
                 {salvando ? 'Excluindo...' : 'Sim, Excluir'}
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   )
 }
