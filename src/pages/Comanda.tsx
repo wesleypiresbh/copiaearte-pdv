@@ -62,7 +62,6 @@ interface ItemPapelariaPersonalizado {
   unitario: string
 }
 
-// Serviços do Acabamento cujas colunas Formato e Tipo são inputs livres (sem select)
 const ACABAMENTO_INPUT_LIVRE = ['Bastão', 'Canaleta', 'Ilhós', 'Corte', 'Vinco']
 
 const servicosConfig: Record<Categoria, ServicoConfig[]> = {
@@ -447,9 +446,6 @@ function LinhaServico({
     setMedidaTipoCor('')
   }
 
-  // ==========================================
-  // PAPELARIA: Produto | Quant. | Unit. | Total | Add
-  // ==========================================
   if (categoria === 'papelaria') {
     const qtdNum = parseInt(quantidade) || 0
     const unitNum = parseFloat(valorUnit.replace(',', '.')) || 0
@@ -497,13 +493,9 @@ function LinhaServico({
     )
   }
 
-  // ==========================================
-  // OUTRAS CATEGORIAS
-  // ==========================================
   return (
     <tr className="hover:bg-gray-50 transition-colors">
       <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
-      {/* COLUNA FORMATO */}
       <td className="p-3">
         {inputLivre ? (
           <input
@@ -529,7 +521,6 @@ function LinhaServico({
           </select>
         )}
       </td>
-      {/* COLUNA GRAMATURA (só impressão) */}
       {categoria === 'impressao' && (
         <td className="p-3">
           {gramatura === 'Personalizado' ? (
@@ -548,7 +539,6 @@ function LinhaServico({
           )}
         </td>
       )}
-      {/* COLUNA TIPO / COR */}
       <td className="p-3">
         {inputLivre ? (
           <input
