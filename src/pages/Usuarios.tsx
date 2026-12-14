@@ -161,7 +161,7 @@ export default function Usuarios() {
                             setErro(null)
                             setIsEditOpen(true)
                           }}
-                          disabled={user.id === (meuPerfil as Profile)?.id}
+                          disabled={user.id === (meuPerfil as unknown as Profile)?.id}
                           className="p-1.5 text-blue-600 hover:bg-blue-50 rounded disabled:opacity-30"
                           title="Editar"
                         >
@@ -169,7 +169,7 @@ export default function Usuarios() {
                         </button>
                         <button
                           onClick={() => setUserToDelete(user)}
-                          disabled={user.id === (meuPerfil as Profile)?.id}
+                          disabled={user.id === (meuPerfil as unknown as Profile)?.id}
                           className="p-1.5 text-red-600 hover:bg-red-50 rounded disabled:opacity-30"
                           title="Excluir"
                         >
