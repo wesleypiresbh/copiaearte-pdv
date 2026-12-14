@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { Link } from 'react-router-dom'
 import {
   LogOut, FileText, Clock, Users, DollarSign, X, CheckCircle2, Key,
-  Printer, Calendar, Receipt
+  Printer, Calendar, Receipt, AlertTriangle
 } from 'lucide-react'
 
 interface ComandaAberta {
@@ -16,6 +16,7 @@ interface ComandaAberta {
   forma_pagamento?: string
   a_faturar?: boolean
   faturar_cliente?: string
+  data_vencimento?: string
   profiles: { nome: string } | null
 }
 
@@ -45,6 +46,35 @@ interface ItemComanda {
 
 type FiltroData = 'hoje' | '7dias' | '30dias' | 'personalizado'
 
+// Data (YYYY-MM-DD) de hoje + N dias, usando fuso LOCAL (evita bug de UTC)
+function dataLocalMaisDias(dias: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + dias)
+  const yyyy = d.getFullYear()
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+// "YYYY-MM-DD" -> "DD/MM/YYYY" (split manual, imune a fuso)
+function formatDateBR(iso?: string): string {
+  if (!iso) return ''
+  const [y, m, d] = iso.split('-')
+  if (!y || !m || !d) return iso
+  return `${d}/${m}/${y}`
+}
+
+// Quantos dias faltam para o vencimento (negativo = vencido)
+function diasAteVencimento(iso?: string): number | null {
+  if (!iso) return null
+  const [y, m, d] = iso.split('-').map(Number)
+  if (!y || !m || !d) return null
+  const due = new Date(y, m - 1, d)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return Math.round((due.getTime() - today.getTime()) / 86400000)
+}
+
 export default function Dashboard() {
   const { perfil } = useAuth()
 
@@ -57,6 +87,7 @@ export default function Dashboard() {
   const [pixTitular, setPixTitular] = useState('')
   const [cardBrand, setCardBrand] = useState('')
   const [faturarCliente, setFaturarCliente] = useState('')
+  const [dataVencimento, setDataVencimento] = useState(dataLocalMaisDias(30))
   const [processandoPagamento, setProcessandoPagamento] = useState(false)
 
   // Recebidas
@@ -77,10 +108,18 @@ export default function Dashboard() {
     setPixTitular('')
     setCardBrand('')
     setFaturarCliente('')
+    setDataVencimento(dataLocalMaisDias(30))
   }
 
   const abrirModalPagamento = (comanda: ComandaAberta) => {
-    resetPaymentForm()
+    // Sempre começa em Dinheiro (caso mais comum).
+    // Se a comanda já foi faturada, pré-preenche os campos de faturamento
+    // para facilitar uma eventual edição (caso o caixa selecione "A Faturar").
+    setFormaPagamento('Dinheiro')
+    setPixTitular('')
+    setCardBrand('')
+    setFaturarCliente(comanda.faturar_cliente || '')
+    setDataVencimento(comanda.data_vencimento || dataLocalMaisDias(30))
     setComandaSelecionada(comanda)
   }
 
@@ -164,9 +203,15 @@ export default function Dashboard() {
       alert('Selecione a bandeira do cartão.')
       return
     }
-    if (formaPagamento === 'A Faturar' && !faturarCliente.trim()) {
-      alert('Informe o nome do cliente para faturar.')
-      return
+    if (formaPagamento === 'A Faturar') {
+      if (!faturarCliente.trim()) {
+        alert('Informe o nome do cliente para faturar.')
+        return
+      }
+      if (!dataVencimento) {
+        alert('Informe a data de vencimento.')
+        return
+      }
     }
 
     setProcessandoPagamento(true)
@@ -178,6 +223,7 @@ export default function Dashboard() {
         .update({
           a_faturar: true,
           faturar_cliente: faturarCliente.trim(),
+          data_vencimento: dataVencimento,
           forma_pagamento: 'A Faturar',
         })
         .eq('id', comandaSelecionada.id)
@@ -231,6 +277,24 @@ export default function Dashboard() {
   const totalPeriodo = comandasRecebidas.reduce((acc, c) => acc + Number(c.total), 0)
 
   const isCartao = formaPagamento === 'Cartão de Crédito' || formaPagamento === 'Cartão de Débito'
+
+  // Helpers visuais do vencimento
+  const dueBadgeClass = (iso?: string) => {
+    const dias = diasAteVencimento(iso)
+    if (dias === null) return 'bg-amber-100 text-amber-800'
+    if (dias < 0) return 'bg-red-100 text-red-800'
+    if (dias <= 7) return 'bg-orange-100 text-orange-800'
+    return 'bg-amber-100 text-amber-800'
+  }
+
+  const dueBadgeText = (iso?: string) => {
+    const dias = diasAteVencimento(iso)
+    if (dias === null) return ''
+    if (dias < 0) return ` • Vencido há ${Math.abs(dias)}d`
+    if (dias === 0) return ' • Vence hoje'
+    if (dias <= 7) return ` • Vence em ${dias}d`
+    return ''
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 p-4 md:p-8">
@@ -331,8 +395,11 @@ export default function Dashboard() {
                           <p className="font-bold text-gray-800 flex items-center gap-2 flex-wrap">
                             Comanda #{comanda.numero.toString().padStart(3, '0')} - {comanda.cliente}
                             {comanda.a_faturar && (
-                              <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                <Receipt size={10} /> Faturado / A receber
+                              <span className={`inline-flex items-center gap-1 ${dueBadgeClass(comanda.data_vencimento)} text-[10px] font-bold px-2 py-0.5 rounded-full`}>
+                                {diasAteVencimento(comanda.data_vencimento) !== null && (diasAteVencimento(comanda.data_vencimento) as number) < 0
+                                  ? <AlertTriangle size={10} />
+                                  : <Receipt size={10} />}
+                                Faturado / A receber{dueBadgeText(comanda.data_vencimento)}
                               </span>
                             )}
                           </p>
@@ -340,6 +407,15 @@ export default function Dashboard() {
                             Atendente: {comanda.profiles?.nome || 'Desconhecido'} • {formatTime(comanda.created_at)}
                             {comanda.a_faturar && comanda.faturar_cliente && (
                               <> • Faturado para: <strong className="text-amber-700">{comanda.faturar_cliente}</strong></>
+                            )}
+                            {comanda.a_faturar && comanda.data_vencimento && (
+                              <> • Vencimento: <strong className={
+                                (diasAteVencimento(comanda.data_vencimento) as number) < 0
+                                  ? 'text-red-700'
+                                  : (diasAteVencimento(comanda.data_vencimento) as number) <= 7
+                                    ? 'text-orange-700'
+                                    : 'text-amber-700'
+                              }>{formatDateBR(comanda.data_vencimento)}</strong></>
                             )}
                           </p>
                         </div>
@@ -455,8 +531,12 @@ export default function Dashboard() {
               {comandaSelecionada.a_faturar && (
                 <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-xs text-amber-800">
                   <strong>Comanda já faturada</strong> para{' '}
-                  <strong>{comandaSelecionada.faturar_cliente}</strong>. Receba o pagamento normalmente abaixo
-                  (ou selecione "A Faturar" novamente para atualizar o cliente).
+                  <strong>{comandaSelecionada.faturar_cliente}</strong>
+                  {comandaSelecionada.data_vencimento && (
+                    <> — vencimento em <strong>{formatDateBR(comandaSelecionada.data_vencimento)}</strong></>
+                  )}
+                  . Receba o pagamento normalmente abaixo (ou selecione "A Faturar"
+                  novamente para atualizar cliente e vencimento).
                 </div>
               )}
 
@@ -506,21 +586,35 @@ export default function Dashboard() {
               )}
 
               {formaPagamento === 'A Faturar' && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Nome do cliente</label>
-                  <input
-                    type="text"
-                    value={faturarCliente}
-                    onChange={(e) => setFaturarCliente(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                    placeholder="Ex.: Gráfica XYZ Ltda."
-                    autoFocus
-                  />
-                  <p className="text-xs text-amber-700 mt-1">
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Nome do cliente</label>
+                    <input
+                      type="text"
+                      value={faturarCliente}
+                      onChange={(e) => setFaturarCliente(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="Ex.: Gráfica XYZ Ltda."
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Data de vencimento</label>
+                    <input
+                      type="date"
+                      value={dataVencimento}
+                      onChange={(e) => setDataVencimento(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                    />
+                    <p className="text-xs text-gray-400 mt-1">
+                      Padrão: 30 dias corridos ({formatDateBR(dataLocalMaisDias(30))})
+                    </p>
+                  </div>
+                  <p className="text-xs text-amber-700">
                     A comanda permanecerá em "Aguardando Pagamento" com o marcador{' '}
                     <strong>Faturado / A receber</strong> e <strong>não</strong> entrará no faturamento do dia.
                   </p>
-                </div>
+                </>
               )}
             </div>
             <div className="bg-gray-50 p-4 border-t border-gray-200 flex gap-3">
