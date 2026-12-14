@@ -13,6 +13,9 @@ interface ComandaAberta {
   cliente: string
   total: number
   created_at: string
+  forma_pagamento?: string
+  a_faturar?: boolean
+  faturar_cliente?: string
   profiles: { nome: string } | null
 }
 
@@ -23,6 +26,8 @@ interface ComandaRecebida {
   total: number
   data: string
   forma_pagamento: string
+  pix_titular?: string
+  card_brand?: string
   created_at: string
   profiles: { nome: string } | null
 }
@@ -49,6 +54,9 @@ export default function Dashboard() {
   const [comandasAbertas, setComandasAbertas] = useState<ComandaAberta[]>([])
   const [comandaSelecionada, setComandaSelecionada] = useState<ComandaAberta | null>(null)
   const [formaPagamento, setFormaPagamento] = useState('Dinheiro')
+  const [pixTitular, setPixTitular] = useState('')
+  const [cardBrand, setCardBrand] = useState('')
+  const [faturarCliente, setFaturarCliente] = useState('')
   const [processandoPagamento, setProcessandoPagamento] = useState(false)
 
   // Recebidas
@@ -63,6 +71,23 @@ export default function Dashboard() {
   const [relatorioAberto, setRelatorioAberto] = useState(false)
 
   const [faturamentoHoje, setFaturamentoHoje] = useState(0)
+
+  const resetPaymentForm = () => {
+    setFormaPagamento('Dinheiro')
+    setPixTitular('')
+    setCardBrand('')
+    setFaturarCliente('')
+  }
+
+  const abrirModalPagamento = (comanda: ComandaAberta) => {
+    resetPaymentForm()
+    setComandaSelecionada(comanda)
+  }
+
+  const fecharModalPagamento = () => {
+    setComandaSelecionada(null)
+    resetPaymentForm()
+  }
 
   const fetchComandas = async () => {
     if (perfil?.role === 'atendente') return
@@ -126,16 +151,67 @@ export default function Dashboard() {
 
   const handlePagarComanda = async () => {
     if (!comandaSelecionada) return
+
+    // Validação condicional
+    if (formaPagamento === 'PIX' && !pixTitular.trim()) {
+      alert('Informe o nome do titular do PIX.')
+      return
+    }
+    if (
+      (formaPagamento === 'Cartão de Crédito' || formaPagamento === 'Cartão de Débito') &&
+      !cardBrand
+    ) {
+      alert('Selecione a bandeira do cartão.')
+      return
+    }
+    if (formaPagamento === 'A Faturar' && !faturarCliente.trim()) {
+      alert('Informe o nome do cliente para faturar.')
+      return
+    }
+
     setProcessandoPagamento(true)
+
+    // 🔸 A FATURAR: mantém status 'aberta', marca flag e não entra no faturamento
+    if (formaPagamento === 'A Faturar') {
+      const { error } = await supabase
+        .from('comandas')
+        .update({
+          a_faturar: true,
+          faturar_cliente: faturarCliente.trim(),
+          forma_pagamento: 'A Faturar',
+        })
+        .eq('id', comandaSelecionada.id)
+
+      if (error) {
+        alert('Erro ao faturar comanda: ' + error.message)
+      } else {
+        fecharModalPagamento()
+        fetchComandas()
+      }
+      setProcessandoPagamento(false)
+      return
+    }
+
+    // 🔸 PAGAMENTO REAL: fecha a comanda
+    const update: Record<string, unknown> = {
+      status: 'paga',
+      forma_pagamento: formaPagamento,
+      a_faturar: false,
+    }
+    if (formaPagamento === 'PIX') update.pix_titular = pixTitular.trim()
+    if (formaPagamento === 'Cartão de Crédito' || formaPagamento === 'Cartão de Débito') {
+      update.card_brand = cardBrand
+    }
+
     const { error } = await supabase
       .from('comandas')
-      .update({ status: 'paga', forma_pagamento: formaPagamento })
+      .update(update)
       .eq('id', comandaSelecionada.id)
+
     if (error) {
       alert('Erro ao processar pagamento: ' + error.message)
     } else {
-      setComandaSelecionada(null)
-      setFormaPagamento('Dinheiro')
+      fecharModalPagamento()
       fetchComandas()
       fetchFaturamento()
       if (abaComandas === 'recebidas') fetchComandasRecebidas()
@@ -153,6 +229,8 @@ export default function Dashboard() {
   const formatDate = (date: string) => new Date(date).toLocaleDateString('pt-BR')
 
   const totalPeriodo = comandasRecebidas.reduce((acc, c) => acc + Number(c.total), 0)
+
+  const isCartao = formaPagamento === 'Cartão de Crédito' || formaPagamento === 'Cartão de Débito'
 
   return (
     <div className="min-h-screen bg-gray-50 p-4 md:p-8">
@@ -250,17 +328,25 @@ export default function Dashboard() {
                     {comandasAbertas.map(comanda => (
                       <li key={comanda.id} className="p-4 hover:bg-gray-50 transition-colors flex justify-between items-center">
                         <div>
-                          <p className="font-bold text-gray-800">
+                          <p className="font-bold text-gray-800 flex items-center gap-2 flex-wrap">
                             Comanda #{comanda.numero.toString().padStart(3, '0')} - {comanda.cliente}
+                            {comanda.a_faturar && (
+                              <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                <Receipt size={10} /> Faturado / A receber
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs text-gray-500">
                             Atendente: {comanda.profiles?.nome || 'Desconhecido'} • {formatTime(comanda.created_at)}
+                            {comanda.a_faturar && comanda.faturar_cliente && (
+                              <> • Faturado para: <strong className="text-amber-700">{comanda.faturar_cliente}</strong></>
+                            )}
                           </p>
                         </div>
                         <div className="text-right flex items-center gap-4">
                           <span className="font-bold text-lg text-gray-800">{formatCurrency(comanda.total)}</span>
                           <button
-                            onClick={() => setComandaSelecionada(comanda)}
+                            onClick={() => abrirModalPagamento(comanda)}
                             className="bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1.5 rounded-md text-sm font-bold transition-colors flex items-center gap-1 shadow-sm"
                           >
                             <DollarSign size={14} /> Receber
@@ -323,7 +409,10 @@ export default function Dashboard() {
                               Comanda #{comanda.numero.toString().padStart(3, '0')} - {comanda.cliente}
                             </p>
                             <p className="text-xs text-gray-500">
-                              {formatDate(comanda.data)} • {comanda.forma_pagamento || '—'} • Atendente: {comanda.profiles?.nome || '—'}
+                              {formatDate(comanda.data)} • {comanda.forma_pagamento || '—'}
+                              {comanda.card_brand ? ` (${comanda.card_brand})` : ''}
+                              {comanda.pix_titular ? ` • Titular: ${comanda.pix_titular}` : ''}
+                              {' • '}Atendente: {comanda.profiles?.nome || '—'}
                             </p>
                           </div>
                           <div className="text-right flex items-center gap-3">
@@ -352,29 +441,104 @@ export default function Dashboard() {
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
             <div className="bg-gray-50 p-4 border-b border-gray-200 flex justify-between items-center">
               <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                <CheckCircle2 className="text-green-500" size={20} /> Finalizar Pagamento
+                <CheckCircle2 className="text-green-500" size={20} />
+                {formaPagamento === 'A Faturar' ? 'Faturar Comanda' : 'Finalizar Pagamento'}
               </h3>
-              <button onClick={() => setComandaSelecionada(null)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+              <button onClick={fecharModalPagamento} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
             </div>
             <div className="p-6 space-y-4">
               <div className="text-center pb-4 border-b border-gray-100">
                 <p className="text-sm text-gray-500 mb-1">Cliente: <strong className="text-gray-800">{comandaSelecionada.cliente}</strong></p>
                 <p className="text-3xl font-bold text-green-600">{formatCurrency(comandaSelecionada.total)}</p>
               </div>
+
+              {comandaSelecionada.a_faturar && (
+                <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-xs text-amber-800">
+                  <strong>Comanda já faturada</strong> para{' '}
+                  <strong>{comandaSelecionada.faturar_cliente}</strong>. Receba o pagamento normalmente abaixo
+                  (ou selecione "A Faturar" novamente para atualizar o cliente).
+                </div>
+              )}
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Forma de Pagamento</label>
-                <select value={formaPagamento} onChange={(e) => setFormaPagamento(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                <select
+                  value={formaPagamento}
+                  onChange={(e) => setFormaPagamento(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                >
                   <option value="Dinheiro">Dinheiro</option>
                   <option value="PIX">PIX</option>
                   <option value="Cartão de Crédito">Cartão de Crédito</option>
                   <option value="Cartão de Débito">Cartão de Débito</option>
+                  <option value="A Faturar">A Faturar</option>
                 </select>
               </div>
+
+              {formaPagamento === 'PIX' && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Nome do titular (PIX)</label>
+                  <input
+                    type="text"
+                    value={pixTitular}
+                    onChange={(e) => setPixTitular(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                    placeholder="Ex.: João da Silva"
+                    autoFocus
+                  />
+                </div>
+              )}
+
+              {isCartao && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Bandeira</label>
+                  <select
+                    value={cardBrand}
+                    onChange={(e) => setCardBrand(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  >
+                    <option value="">Selecione...</option>
+                    <option value="VISA">VISA</option>
+                    <option value="ELO">ELO</option>
+                    <option value="MASTER">MASTER</option>
+                  </select>
+                </div>
+              )}
+
+              {formaPagamento === 'A Faturar' && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Nome do cliente</label>
+                  <input
+                    type="text"
+                    value={faturarCliente}
+                    onChange={(e) => setFaturarCliente(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                    placeholder="Ex.: Gráfica XYZ Ltda."
+                    autoFocus
+                  />
+                  <p className="text-xs text-amber-700 mt-1">
+                    A comanda permanecerá em "Aguardando Pagamento" com o marcador{' '}
+                    <strong>Faturado / A receber</strong> e <strong>não</strong> entrará no faturamento do dia.
+                  </p>
+                </div>
+              )}
             </div>
             <div className="bg-gray-50 p-4 border-t border-gray-200 flex gap-3">
-              <button onClick={() => setComandaSelecionada(null)} className="flex-1 py-2 px-4 bg-white border border-gray-300 rounded-md text-gray-700 font-medium hover:bg-gray-50 transition-colors">Cancelar</button>
-              <button onClick={handlePagarComanda} disabled={processandoPagamento} className="flex-1 py-2 px-4 bg-green-600 text-white rounded-md font-bold hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
-                {processandoPagamento ? 'Processando...' : 'Confirmar Recebimento'}
+              <button onClick={fecharModalPagamento} className="flex-1 py-2 px-4 bg-white border border-gray-300 rounded-md text-gray-700 font-medium hover:bg-gray-50 transition-colors">Cancelar</button>
+              <button
+                onClick={handlePagarComanda}
+                disabled={processandoPagamento}
+                className={`flex-1 py-2 px-4 text-white rounded-md font-bold transition-colors disabled:opacity-50 flex items-center justify-center gap-2 ${
+                  formaPagamento === 'A Faturar'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-green-600 hover:bg-green-700'
+                }`}
+              >
+                {processandoPagamento
+                  ? 'Processando...'
+                  : formaPagamento === 'A Faturar'
+                    ? 'Confirmar Faturamento'
+                    : 'Confirmar Recebimento'}
               </button>
             </div>
           </div>
@@ -402,7 +566,19 @@ export default function Dashboard() {
                 <div className="flex justify-between"><span className="text-gray-500">Data:</span><span>{formatDate(recibo.comanda.data)} {formatTime(recibo.comanda.created_at)}</span></div>
                 <div className="flex justify-between"><span className="text-gray-500">Cliente:</span><span className="font-semibold">{recibo.comanda.cliente}</span></div>
                 <div className="flex justify-between"><span className="text-gray-500">Atendente:</span><span>{recibo.comanda.profiles?.nome || '—'}</span></div>
-                <div className="flex justify-between"><span className="text-gray-500">Pagamento:</span><span className="font-semibold">{recibo.comanda.forma_pagamento || '—'}</span></div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Pagamento:</span>
+                  <span className="font-semibold">
+                    {recibo.comanda.forma_pagamento || '—'}
+                    {recibo.comanda.card_brand ? ` (${recibo.comanda.card_brand})` : ''}
+                  </span>
+                </div>
+                {recibo.comanda.pix_titular && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Titular PIX:</span>
+                    <span>{recibo.comanda.pix_titular}</span>
+                  </div>
+                )}
               </div>
               <div className="border-t-2 border-dashed border-gray-300 pt-3 mb-3">
                 <p className="text-xs font-bold text-gray-600 uppercase mb-2">Itens</p>
@@ -476,7 +652,10 @@ export default function Dashboard() {
                     <tr key={c.id} className="border-b border-gray-100">
                       <td className="py-1">#{c.numero.toString().padStart(3, '0')}</td>
                       <td className="py-1">{c.cliente}</td>
-                      <td className="py-1">{c.forma_pagamento || '—'}</td>
+                      <td className="py-1">
+                        {c.forma_pagamento || '—'}
+                        {c.card_brand ? ` (${c.card_brand})` : ''}
+                      </td>
                       <td className="py-1 text-right font-semibold">{formatCurrency(c.total)}</td>
                     </tr>
                   ))}
