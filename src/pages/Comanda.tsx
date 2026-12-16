@@ -1,11 +1,12 @@
-import { useState, useCallback, type KeyboardEvent } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, Save, Hash, Search } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 
 // ==========================================
-// HOOK: Enter avança para o próximo campo
+// HOOK: Enter avança para o próximo campo (tabelas)
 // ==========================================
 function useEnterToNext() {
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLElement>) => {
@@ -15,6 +16,7 @@ function useEnterToNext() {
     e.preventDefault()
     const table = (e.currentTarget as HTMLElement).closest('table')
     if (!table) return
+
     const focusable = Array.from(
       table.querySelectorAll<HTMLElement>(
         'input:not([disabled]), select:not([disabled]), button:not([disabled])'
@@ -37,6 +39,7 @@ function useEnterToNext() {
 // TIPOS E DADOS ESTÁTICOS
 // ==========================================
 type Categoria = 'impressao' | 'plotagem' | 'acabamento' | 'digital' | 'papelaria'
+type CategoriaItem = Categoria | 'codigo'
 
 interface ServicoConfig {
   nome: string
@@ -45,8 +48,15 @@ interface ServicoConfig {
   opcoes: string[]
 }
 
+interface CodigoProduto {
+  codigo: number
+  descricao: string
+  preco_base: number
+}
+
 interface ItemCarrinho {
   id: string
+  categoria: CategoriaItem
   nome: string
   formato: string
   gramatura: string
@@ -54,6 +64,7 @@ interface ItemCarrinho {
   quantidade: number
   unitario: number
   total: number
+  codigo_servico?: string
 }
 
 interface ItemPapelariaPersonalizado {
@@ -63,19 +74,14 @@ interface ItemPapelariaPersonalizado {
   unitario: string
 }
 
-// Acabamento: serviços cujo FORMATO é input livre
-const ACABAMENTO_FORMATO_INPUT_LIVRE = ['Vinco']
-
-// Acabamento: serviços cujo TIPO é input livre
+const ACABAMENTO_FORMATO_INPUT_LIVRE = ['Corte', 'Vinco']
 const ACABAMENTO_TIPO_INPUT_LIVRE = ['Corte', 'Vinco', 'Banner']
 
-// Acabamento: serviços cujo FORMATO é select
 const ACABAMENTO_FORMATO_SELECT: Record<string, string[]> = {
   'Corte': ['Grafhtec', 'Manual'],
   'Banner': ['Bastão', 'Canaleta', 'Ilhós'],
 }
 
-// Serviços com layout "descrição única" (sem Formato/Tipo/Qtd)
 const SERVICOS_DESCRICAO_UNICA = ['Serviço Externo']
 
 const servicosConfig: Record<Categoria, ServicoConfig[]> = {
@@ -137,6 +143,13 @@ export default function Comanda() {
   const { perfil, session } = useAuth()
   const navigate = useNavigate()
   const enterToNext = useEnterToNext()
+  const tableRef = useRef<HTMLTableElement>(null)
+
+  // Refs do bloco "Adicionar por Código"
+  const codigoInputRef = useRef<HTMLInputElement>(null)
+  const descricaoInputRef = useRef<HTMLInputElement>(null)
+  const quantidadeInputRef = useRef<HTMLInputElement>(null)
+  const valorUnitInputRef = useRef<HTMLInputElement>(null)
 
   const [activeTab, setActiveTab] = useState<Categoria>('impressao')
   const [carrinho, setCarrinho] = useState<ItemCarrinho[]>([])
@@ -144,10 +157,32 @@ export default function Comanda() {
   const [salvando, setSalvando] = useState(false)
   const [itensPersonalizados, setItensPersonalizados] = useState<ItemPapelariaPersonalizado[]>([])
 
+  // Catálogo de códigos de produtos
+  const [codigosProdutos, setCodigosProdutos] = useState<CodigoProduto[]>([])
+  const [codigoInput, setCodigoInput] = useState('')
+  const [codigoEncontrado, setCodigoEncontrado] = useState<CodigoProduto | null>(null)
+  const [codigoNaoEncontrado, setCodigoNaoEncontrado] = useState(false)
+  const [codigoDescricao, setCodigoDescricao] = useState('')
+  const [codigoQuantidade, setCodigoQuantidade] = useState('1')
+  const [codigoValorUnit, setCodigoValorUnit] = useState('0,00')
+
   const formatCurrency = (value: number) =>
     value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
+  useEffect(() => {
+    async function fetchCodigos() {
+      const { data } = await supabase
+        .from('codigos_produtos')
+        .select('codigo, descricao, preco_base')
+        .eq('ativo', true)
+        .order('codigo', { ascending: true })
+      if (data) setCodigosProdutos(data as CodigoProduto[])
+    }
+    fetchCodigos()
+  }, [])
+
   const handleAddItem = (
+    categoria: Categoria,
     servicoNome: string,
     formato: string,
     gramatura: string,
@@ -161,6 +196,7 @@ export default function Comanda() {
 
     const novoItem: ItemCarrinho = {
       id: Math.random().toString(36).substring(2, 9),
+      categoria,
       nome: servicoNome || 'Papelaria',
       formato,
       gramatura,
@@ -180,10 +216,12 @@ export default function Comanda() {
       unitario: '0,00',
     }
     setItensPersonalizados(prev => [...prev, novoItem])
+
     setTimeout(() => {
-      const table = document.querySelector('table')
-      if (!table) return
-      const inputs = Array.from(table.querySelectorAll<HTMLElement>('input:not([disabled])'))
+      if (!tableRef.current) return
+      const inputs = Array.from(
+        tableRef.current.querySelectorAll<HTMLElement>('input:not([disabled])')
+      )
       const last = inputs[inputs.length - 1]
       last?.focus()
     }, 50)
@@ -202,6 +240,7 @@ export default function Comanda() {
 
     const novoItem: ItemCarrinho = {
       id: Math.random().toString(36).substring(2, 9),
+      categoria: 'papelaria',
       nome: item.descricao,
       formato: '',
       gramatura: '',
@@ -222,6 +261,85 @@ export default function Comanda() {
     setCarrinho(prev => prev.filter(item => item.id !== id))
   }
 
+  // ==========================================
+  // BUSCA POR CÓDIGO DO PRODUTO
+  // ==========================================
+  const handleBuscarCodigo = async () => {
+    const codNum = parseInt(codigoInput, 10)
+    if (!codNum) {
+      setCodigoNaoEncontrado(true)
+      setCodigoEncontrado(null)
+      codigoInputRef.current?.focus()
+      return
+    }
+
+    let encontrado = codigosProdutos.find(c => Number(c.codigo) === codNum)
+    if (!encontrado) {
+      const { data } = await supabase
+        .from('codigos_produtos')
+        .select('codigo, descricao, preco_base')
+        .eq('codigo', codNum)
+        .maybeSingle()
+      if (data) encontrado = data as CodigoProduto
+    }
+
+    if (encontrado) {
+      setCodigoEncontrado(encontrado)
+      setCodigoNaoEncontrado(false)
+      setCodigoDescricao(encontrado.descricao)
+      setCodigoValorUnit(Number(encontrado.preco_base || 0).toFixed(2).replace('.', ','))
+      setCodigoQuantidade('1')
+
+      setTimeout(() => {
+        descricaoInputRef.current?.focus()
+        descricaoInputRef.current?.select()
+      }, 50)
+    } else {
+      setCodigoEncontrado(null)
+      setCodigoNaoEncontrado(true)
+      codigoInputRef.current?.focus()
+    }
+  }
+
+  const handleAdicionarPorCodigo = () => {
+    if (!codigoEncontrado) return
+    const qtd = parseInt(codigoQuantidade) || 0
+    const valorUnit = parseFloat(codigoValorUnit.replace(',', '.')) || 0
+    if (qtd <= 0) {
+      quantidadeInputRef.current?.focus()
+      return alert('Informe uma quantidade válida.')
+    }
+    if (!codigoDescricao.trim()) {
+      descricaoInputRef.current?.focus()
+      return alert('Informe a descrição do produto.')
+    }
+
+    const novoItem: ItemCarrinho = {
+      id: Math.random().toString(36).substring(2, 9),
+      categoria: 'codigo',
+      nome: codigoDescricao.trim(),
+      formato: '',
+      gramatura: '',
+      tipoCor: '',
+      quantidade: qtd,
+      unitario: valorUnit,
+      total: qtd * valorUnit,
+      codigo_servico: String(codigoEncontrado.codigo),
+    }
+    setCarrinho(prev => [...prev, novoItem])
+
+    setCodigoInput('')
+    setCodigoEncontrado(null)
+    setCodigoNaoEncontrado(false)
+    setCodigoDescricao('')
+    setCodigoQuantidade('1')
+    setCodigoValorUnit('0,00')
+
+    setTimeout(() => {
+      codigoInputRef.current?.focus()
+    }, 50)
+  }
+
   const totalGeral = carrinho.reduce((acc, item) => acc + item.total, 0)
 
   const handleSalvarComanda = async () => {
@@ -240,7 +358,7 @@ export default function Comanda() {
 
       const itensParaInserir = carrinho.map(item => ({
         comanda_id: comandaData.id,
-        categoria: activeTab,
+        categoria: item.categoria,
         servico_nome: item.nome,
         formato: item.formato,
         gramatura: item.gramatura,
@@ -248,6 +366,7 @@ export default function Comanda() {
         quantidade: item.quantidade,
         valor_unitario: item.unitario,
         valor_total: item.total,
+        codigo_servico: item.codigo_servico || null,
       }))
 
       const { error: itensError } = await supabase.from('comanda_itens').insert(itensParaInserir)
@@ -297,7 +416,7 @@ export default function Comanda() {
           </div>
 
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table ref={tableRef} className="w-full text-sm text-left">
               <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
                 <tr>
                   {activeTab === 'papelaria' ? (
@@ -357,6 +476,131 @@ export default function Comanda() {
               </tbody>
             </table>
           </div>
+
+          {/* ADICIONAR POR CÓDIGO DO PRODUTO */}
+          <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-800 flex items-center gap-2">
+                <Hash size={18} className="text-indigo-600" />
+                Adicionar por Código do Produto
+              </h3>
+              <span className="text-xs text-gray-400">Tabela oficial de códigos (1 a 99)</span>
+            </div>
+
+            <div className="flex flex-wrap gap-2 items-end">
+              <div className="w-28">
+                <label className="block text-xs font-medium text-gray-600 mb-1">Código</label>
+                <input
+                  ref={codigoInputRef}
+                  type="text"
+                  inputMode="numeric"
+                  value={codigoInput}
+                  onChange={e => setCodigoInput(e.target.value.replace(/\D/g, ''))}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handleBuscarCodigo()
+                    }
+                  }}
+                  placeholder="Ex: 44"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm text-center font-bold"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleBuscarCodigo}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-bold flex items-center gap-1"
+              >
+                <Search size={16} /> Buscar
+              </button>
+            </div>
+
+            {codigoNaoEncontrado && (
+              <p className="text-xs text-red-600 font-medium">
+                Código não encontrado na tabela de produtos.
+              </p>
+            )}
+
+            {codigoEncontrado && (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end bg-indigo-50/50 p-3 rounded-md border border-indigo-100">
+                <div className="md:col-span-5">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Descrição</label>
+                  <input
+                    ref={descricaoInputRef}
+                    type="text"
+                    value={codigoDescricao}
+                    onChange={e => setCodigoDescricao(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        quantidadeInputRef.current?.focus()
+                        quantidadeInputRef.current?.select()
+                      }
+                    }}
+                    className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Quantidade</label>
+                  <input
+                    ref={quantidadeInputRef}
+                    type="number"
+                    min="1"
+                    value={codigoQuantidade}
+                    onChange={e => setCodigoQuantidade(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        valorUnitInputRef.current?.focus()
+                        valorUnitInputRef.current?.select()
+                      }
+                    }}
+                    className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm text-center"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Preço Unit. (R$)</label>
+                  <input
+                    ref={valorUnitInputRef}
+                    type="text"
+                    inputMode="decimal"
+                    value={codigoValorUnit}
+                    onChange={e => setCodigoValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleAdicionarPorCodigo()
+                      }
+                    }}
+                    onBlur={() => {
+                      const val = parseFloat(codigoValorUnit.replace(',', '.')) || 0
+                      setCodigoValorUnit(val.toFixed(2).replace('.', ','))
+                    }}
+                    className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm text-center"
+                  />
+                </div>
+                <div className="md:col-span-2 text-right">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Total</label>
+                  <span className="font-bold text-gray-800 text-sm block py-1.5">
+                    {formatCurrency(
+                      (parseInt(codigoQuantidade) || 0) *
+                      (parseFloat(codigoValorUnit.replace(',', '.')) || 0)
+                    )}
+                  </span>
+                </div>
+                <div className="md:col-span-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleAdicionarPorCodigo}
+                    title="Adicionar item"
+                    className="w-10 h-10 bg-green-600 hover:bg-green-700 text-white rounded-lg flex items-center justify-center shadow-md transition-colors"
+                  >
+                    <Plus size={24} strokeWidth={3} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="lg:col-span-1">
@@ -374,9 +618,12 @@ export default function Comanda() {
                 carrinho.map(item => (
                   <div key={item.id} className="flex justify-between items-start border-b border-gray-100 pb-2">
                     <div>
-                      <p className="font-medium text-gray-800">{item.nome}</p>
+                      <p className="font-medium text-gray-800">
+                        {item.codigo_servico ? `#${item.codigo_servico} - ` : ''}
+                        {item.nome}
+                      </p>
                       <p className="text-xs text-gray-500">
-                        {item.formato} {item.gramatura && `• ${item.gramatura}`} • {item.tipoCor} • {item.quantidade} un
+                        {item.formato} {item.gramatura && `• ${item.gramatura}`} {item.tipoCor && `• ${item.tipoCor}`} • {item.quantidade} un
                       </p>
                     </div>
                     <div className="text-right">
@@ -396,7 +643,6 @@ export default function Comanda() {
                   type="text"
                   value={cliente}
                   onChange={e => setCliente(e.target.value)}
-                  onKeyDown={enterToNext}
                   placeholder="Nome do cliente"
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
                 />
@@ -432,7 +678,15 @@ function LinhaServico({
 }: {
   servico: ServicoConfig
   categoria: Categoria
-  onAdd: any
+  onAdd: (
+    categoria: Categoria,
+    servicoNome: string,
+    formato: string,
+    gramatura: string,
+    tipoCor: string,
+    qtdStr: string,
+    valorStr: string
+  ) => void
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void
 }) {
   const formatoInputLivre = categoria === 'acabamento' && ACABAMENTO_FORMATO_INPUT_LIVRE.includes(servico.nome)
@@ -452,6 +706,19 @@ function LinhaServico({
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
+    if (formatoInputLivre && !medidaFormato.trim()) {
+      return alert('Preencha a medida/descrição do formato.')
+    }
+    if (formato === 'Personalizado' && !medidaFormato.trim()) {
+      return alert('Preencha o formato personalizado.')
+    }
+    if (gramatura === 'Personalizado' && !medidaGramatura.trim()) {
+      return alert('Preencha a gramatura personalizada.')
+    }
+    if ((tipoInputLivre || tipoCor === 'Personalizado') && !medidaTipoCor.trim()) {
+      return alert('Preencha o tipo/cor personalizado.')
+    }
+
     const formatoFinal = formatoSelect
       ? formato
       : formatoInputLivre
@@ -463,14 +730,14 @@ function LinhaServico({
       : (tipoCor === 'Personalizado' ? medidaTipoCor : tipoCor)
 
     if (descricaoUnica) {
-      if (!descricao.trim()) return
-      onAdd(servico.nome, descricao, '', '', '1', valorUnit)
+      if (!descricao.trim()) return alert('Descreva o serviço externo.')
+      onAdd(categoria, servico.nome, descricao, '', '', '1', valorUnit)
       setDescricao('')
       setValorUnit('0,00')
       return
     }
 
-    onAdd(servico.nome, formatoFinal, gramaturaFinal, tipoCorFinal, quantidade, valorUnit)
+    onAdd(categoria, servico.nome, formatoFinal, gramaturaFinal, tipoCorFinal, quantidade, valorUnit)
     setQuantidade('1')
     setValorUnit(precoBase.toFixed(2).replace('.', ','))
     setMedidaFormato('')
@@ -478,9 +745,6 @@ function LinhaServico({
     setMedidaTipoCor('')
   }
 
-  // ==========================================
-  // SERVIÇO EXTERNO: descrição única (colspan)
-  // ==========================================
   if (descricaoUnica) {
     return (
       <tr className="hover:bg-gray-50 transition-colors bg-purple-50/30">
@@ -521,9 +785,6 @@ function LinhaServico({
     )
   }
 
-  // ==========================================
-  // PAPELARIA: Produto | Quant. | Unit. | Total | Add
-  // ==========================================
   if (categoria === 'papelaria') {
     const qtdNum = parseInt(quantidade) || 0
     const unitNum = parseFloat(valorUnit.replace(',', '.')) || 0
@@ -572,14 +833,10 @@ function LinhaServico({
     )
   }
 
-  // ==========================================
-  // OUTRAS CATEGORIAS
-  // ==========================================
   return (
     <tr className="hover:bg-gray-50 transition-colors">
       <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
 
-      {/* COLUNA FORMATO */}
       <td className="p-3">
         {formatoSelect ? (
           <select value={formato} onChange={e => setFormato(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm">
@@ -610,7 +867,6 @@ function LinhaServico({
         )}
       </td>
 
-      {/* COLUNA GRAMATURA (só impressão) */}
       {categoria === 'impressao' && (
         <td className="p-3">
           {gramatura === 'Personalizado' ? (
@@ -619,7 +875,7 @@ function LinhaServico({
               value={medidaGramatura}
               onChange={e => setMedidaGramatura(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Ex: 200 x 300 mm"
+              placeholder="Ex: 180gr"
               className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
             />
           ) : (
@@ -630,7 +886,6 @@ function LinhaServico({
         </td>
       )}
 
-      {/* COLUNA TIPO / COR */}
       <td className="p-3">
         {tipoInputLivre ? (
           <input
