@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import {
   LogOut, FileText, Clock, Users, DollarSign, X, CheckCircle2,
   Key, Unlock, Lock, Wallet, Banknote, CreditCard, QrCode, AlertTriangle,
-  Printer, Download, History, ClipboardList, Save, RotateCcw
+  Printer, Download, History, ClipboardList, Save, RotateCcw, Tag
 } from 'lucide-react'
 import PrintComanda from '../components/PrintComanda'
 import PrintRelatorioCaixa from '../components/PrintRelatorioCaixa'
@@ -664,7 +664,6 @@ export default function Dashboard() {
 
     try {
       if (isAFaturar) {
-        // Apenas atualiza os dados de faturamento e mantém a comanda aberta (A Receber)
         const { error } = await supabase
           .from('comandas')
           .update({
@@ -930,6 +929,16 @@ export default function Dashboard() {
               </div>
               <span className="text-lg font-semibold text-gray-700">Gestão de Usuários</span>
               <span className="text-sm text-gray-400 mt-1">Gerenciar a equipe</span>
+            </Link>
+          )}
+
+          {perfil?.role === 'gerente' && (
+            <Link to="/codigos-precos" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
+              <div className="bg-orange-100 p-3 rounded-full mb-3 group-hover:bg-orange-200 transition-colors">
+                <Tag size={28} className="text-orange-600" />
+              </div>
+              <span className="text-lg font-semibold text-gray-700">Códigos e Preços</span>
+              <span className="text-sm text-gray-400 mt-1">Gerenciar tabela de preços</span>
             </Link>
           )}
 
