@@ -1,42 +1,12 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, RefObject } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2, Save, Hash, Search } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 
 // ==========================================
-// HOOK: Enter avança para o próximo campo (tabelas)
-// ==========================================
-function useEnterToNext() {
-  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'Enter') return
-    if (e.currentTarget.tagName === 'BUTTON') return
-
-    e.preventDefault()
-    const table = (e.currentTarget as HTMLElement).closest('table')
-    if (!table) return
-
-    const focusable = Array.from(
-      table.querySelectorAll<HTMLElement>(
-        'input:not([disabled]), select:not([disabled]), button:not([disabled])'
-      )
-    )
-    const idx = focusable.indexOf(e.currentTarget as HTMLElement)
-    const next = focusable[idx + 1]
-    if (next) {
-      next.focus()
-      if (next instanceof HTMLInputElement && next.type !== 'number') {
-        next.select()
-      }
-    }
-  }, [])
-
-  return handleKeyDown
-}
-
-// ==========================================
-// TIPOS E DADOS ESTÁTICOS
+// TIPOS
 // ==========================================
 type Categoria = 'impressao' | 'plotagem' | 'acabamento' | 'digital' | 'papelaria'
 type CategoriaItem = Categoria | 'codigo'
@@ -74,21 +44,36 @@ interface ItemPapelariaPersonalizado {
   unitario: string
 }
 
-const ACABAMENTO_FORMATO_INPUT_LIVRE = ['Corte', 'Vinco']
-const ACABAMENTO_TIPO_INPUT_LIVRE = ['Corte', 'Vinco', 'Banner']
+type OnAddFn = (
+  categoria: Categoria,
+  servicoNome: string,
+  formato: string,
+  gramatura: string,
+  tipoCor: string,
+  qtdStr: string,
+  valorStr: string
+) => void
 
-const ACABAMENTO_FORMATO_SELECT: Record<string, string[]> = {
+type OnKeyDownFn = (e: KeyboardEvent<HTMLElement>) => void
+
+// ==========================================
+// CONFIG
+// ==========================================
+const ACABAMENTO_FORMATO_OPCOES: Record<string, string[]> = {
   'Corte': ['Grafhtec', 'Manual'],
   'Banner': ['Bastão', 'Canaleta', 'Ilhós'],
+  'Encadernação': ['Espiral', 'Capa Dura', 'Wire-O', 'Caneco'],
+  'Plastificação': ['Fosca', 'Brilhante'],
 }
 
+const ACABAMENTO_TIPO_INPUT_LIVRE = ['Corte', 'Banner']
 const SERVICOS_DESCRICAO_UNICA = ['Serviço Externo']
 
 const servicosConfig: Record<Categoria, ServicoConfig[]> = {
   impressao: [
     { nome: 'Cópia',             formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
     { nome: 'Impressão AP',      formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['75gr', '90gr', '120gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
-    { nome: 'Impres. Couchê',    formatos: ['A4', 'A3', 'A3+', 'Personalizado'],                              gramaturas: ['90gr', '115gr', '150gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
+    { nome: 'Impres. Couchê',    formatos: ['A4 Frente', 'A4 Frente Verso', 'A3 Frente', 'A3 Frente Verso'], gramaturas: ['90gr', '115gr', '150gr', 'Personalizado'], opcoes: ['P&B', 'Cor'] },
     { nome: 'Impressão Vinil',   formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P&B', 'Cor'] },
     { nome: 'Impressão Adesivo', formatos: ['A4', 'A3', 'Personalizado'],                                      gramaturas: ['75gr', '90gr', 'Personalizado'],           opcoes: ['P&B', 'Cor'] },
   ],
@@ -98,10 +83,9 @@ const servicosConfig: Record<Categoria, ServicoConfig[]> = {
     { nome: 'Banner Lona',    formatos: ['90x200cm', '100x200cm', 'Personalizado'], gramaturas: [], opcoes: ['P&B', 'Cor'] },
   ],
   acabamento: [
-    { nome: 'Encadernação',    formatos: ['Espiral', 'Capa Dura', 'Wire-O', 'Caneco'],    gramaturas: [], opcoes: ['Tipo 01', 'Tipo 02', 'Tipo 03', 'Tipo 04'] },
-    { nome: 'Plastificação',   formatos: ['Fosca', 'Brilhante', 'Personalizado'],          gramaturas: [], opcoes: ['Tipo 01', 'Tipo 02', 'Tipo 03', 'Tipo 04'] },
+    { nome: 'Encadernação',    formatos: [], gramaturas: [], opcoes: ['Tipo 01', 'Tipo 02', 'Tipo 03', 'Tipo 04'] },
+    { nome: 'Plastificação',   formatos: [], gramaturas: [], opcoes: ['Tipo 01', 'Tipo 02', 'Tipo 03', 'Tipo 04'] },
     { nome: 'Corte',           formatos: [], gramaturas: [], opcoes: [] },
-    { nome: 'Vinco',           formatos: [], gramaturas: [], opcoes: [] },
     { nome: 'Banner',          formatos: [], gramaturas: [], opcoes: [] },
     { nome: 'Serviço Externo', formatos: [], gramaturas: [], opcoes: [] },
   ],
@@ -127,7 +111,6 @@ const precosExemplo: Record<string, number> = {
   'Encadernação': 15.00,
   'Plastificação': 8.00,
   'Corte': 3.00,
-  'Vinco': 3.00,
   'Banner': 5.00,
   'Serviço Externo': 0.00,
   'Scanner': 3.00,
@@ -135,6 +118,39 @@ const precosExemplo: Record<string, number> = {
   'Caneta Bic trad. Azul': 2.00,
   'Caneta Bic trad. Vermelha': 2.00,
 }
+
+// ==========================================
+// HOOK + UTILITÁRIO
+// ==========================================
+function useEnterToNext() {
+  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Enter') return
+    if (e.currentTarget.tagName === 'BUTTON') return
+
+    e.preventDefault()
+    const table = (e.currentTarget as HTMLElement).closest('table')
+    if (!table) return
+
+    const focusable = Array.from(
+      table.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), button:not([disabled])'
+      )
+    )
+    const idx = focusable.indexOf(e.currentTarget as HTMLElement)
+    const next = focusable[idx + 1]
+    if (next) {
+      next.focus()
+      if (next instanceof HTMLInputElement && next.type !== 'number') {
+        next.select()
+      }
+    }
+  }, [])
+
+  return handleKeyDown
+}
+
+const formatCurrency = (value: number) =>
+  value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 // ==========================================
 // COMPONENTE PRINCIPAL
@@ -145,7 +161,6 @@ export default function Comanda() {
   const enterToNext = useEnterToNext()
   const tableRef = useRef<HTMLTableElement>(null)
 
-  // Refs do bloco "Adicionar por Código"
   const codigoInputRef = useRef<HTMLInputElement>(null)
   const descricaoInputRef = useRef<HTMLInputElement>(null)
   const quantidadeInputRef = useRef<HTMLInputElement>(null)
@@ -157,7 +172,6 @@ export default function Comanda() {
   const [salvando, setSalvando] = useState(false)
   const [itensPersonalizados, setItensPersonalizados] = useState<ItemPapelariaPersonalizado[]>([])
 
-  // Catálogo de códigos de produtos
   const [codigosProdutos, setCodigosProdutos] = useState<CodigoProduto[]>([])
   const [codigoInput, setCodigoInput] = useState('')
   const [codigoEncontrado, setCodigoEncontrado] = useState<CodigoProduto | null>(null)
@@ -165,9 +179,6 @@ export default function Comanda() {
   const [codigoDescricao, setCodigoDescricao] = useState('')
   const [codigoQuantidade, setCodigoQuantidade] = useState('1')
   const [codigoValorUnit, setCodigoValorUnit] = useState('0,00')
-
-  const formatCurrency = (value: number) =>
-    value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
   useEffect(() => {
     async function fetchCodigos() {
@@ -181,15 +192,8 @@ export default function Comanda() {
     fetchCodigos()
   }, [])
 
-  const handleAddItem = (
-    categoria: Categoria,
-    servicoNome: string,
-    formato: string,
-    gramatura: string,
-    tipoCor: string,
-    qtdStr: string,
-    valorStr: string,
-  ) => {
+  // ---------- Carrinho ----------
+  const handleAddItem: OnAddFn = (categoria, servicoNome, formato, gramatura, tipoCor, qtdStr, valorStr) => {
     const qtd = parseInt(qtdStr) || 0
     const valorUnit = parseFloat(valorStr.replace(',', '.')) || 0
     if (qtd <= 0 || valorUnit < 0) return
@@ -208,6 +212,11 @@ export default function Comanda() {
     setCarrinho(prev => [...prev, novoItem])
   }
 
+  const handleRemoveItem = (id: string) => {
+    setCarrinho(prev => prev.filter(item => item.id !== id))
+  }
+
+  // ---------- Papelaria personalizada ----------
   const handleAddPersonalizado = () => {
     const novoItem: ItemPapelariaPersonalizado = {
       id: Math.random().toString(36).substring(2, 9),
@@ -257,13 +266,7 @@ export default function Comanda() {
     setItensPersonalizados(prev => prev.filter(i => i.id !== id))
   }
 
-  const handleRemoveItem = (id: string) => {
-    setCarrinho(prev => prev.filter(item => item.id !== id))
-  }
-
-  // ==========================================
-  // BUSCA POR CÓDIGO DO PRODUTO
-  // ==========================================
+  // ---------- Código do produto ----------
   const handleBuscarCodigo = async () => {
     const codNum = parseInt(codigoInput, 10)
     if (!codNum) {
@@ -340,6 +343,7 @@ export default function Comanda() {
     }, 50)
   }
 
+  // ---------- Salvar ----------
   const totalGeral = carrinho.reduce((acc, item) => acc + item.total, 0)
 
   const handleSalvarComanda = async () => {
@@ -382,6 +386,7 @@ export default function Comanda() {
     }
   }
 
+  // ---------- Render ----------
   return (
     <div className="min-h-screen bg-gray-50 pb-20">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
@@ -399,8 +404,9 @@ export default function Comanda() {
 
       <main className="max-w-6xl mx-auto px-4 mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          {/* Abas */}
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(servicosConfig) as Categoria[]).map(tab => (
+            {(['impressao', 'plotagem', 'acabamento', 'digital', 'papelaria'] as Categoria[]).map(tab => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -415,69 +421,33 @@ export default function Comanda() {
             ))}
           </div>
 
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-            <table ref={tableRef} className="w-full text-sm text-left">
-              <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
-                <tr>
-                  {activeTab === 'papelaria' ? (
-                    <>
-                      <th className="p-3">Produto</th>
-                      <th className="p-3 w-20">Quant.</th>
-                      <th className="p-3 w-24">Unit.</th>
-                      <th className="p-3 w-24">Total</th>
-                      <th className="p-3 w-16 text-center">Add</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="p-3">Serviço</th>
-                      <th className="p-3 w-36">Formato</th>
-                      {activeTab === 'impressao' ? <th className="p-3 w-24">Gramatura</th> : null}
-                      <th className="p-3 w-32">{activeTab === 'acabamento' ? 'TIPO' : 'COR'}</th>
-                      <th className="p-3 w-20">Qtd</th>
-                      <th className="p-3 w-24">Unit.</th>
-                      <th className="p-3 w-16 text-center">Add</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {servicosConfig[activeTab].map((servico, idx) => (
-                  <LinhaServico
-                    key={idx}
-                    servico={servico}
-                    categoria={activeTab}
-                    onAdd={handleAddItem}
-                    onKeyDown={enterToNext}
-                  />
-                ))}
-                {activeTab === 'papelaria' && itensPersonalizados.map(item => (
-                  <LinhaPersonalizada
-                    key={item.id}
-                    item={item}
-                    onUpdate={handleUpdatePersonalizado}
-                    onAdd={handleAddPersonalizadoToCarrinho}
-                    onRemove={handleRemovePersonalizado}
-                    onKeyDown={enterToNext}
-                  />
-                ))}
-                {activeTab === 'papelaria' && (
-                  <tr className="hover:bg-blue-50 transition-colors cursor-pointer" onClick={handleAddPersonalizado}>
-                    <td className="p-3 text-blue-600 font-medium" colSpan={4}>
-                      <Plus size={16} className="inline mr-2" />
-                      Personalizar / Adicionar outro produto
-                    </td>
-                    <td className="p-3 text-center">
-                      <button className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full">
-                        <Plus size={16} />
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          {/* Conteúdo da aba — cada uma é independente */}
+          {activeTab === 'impressao' && (
+            <ImpressaoTab onAdd={handleAddItem} onKeyDown={enterToNext} />
+          )}
+          {activeTab === 'plotagem' && (
+            <PlotagemTab onAdd={handleAddItem} onKeyDown={enterToNext} />
+          )}
+          {activeTab === 'acabamento' && (
+            <AcabamentoTab onAdd={handleAddItem} onKeyDown={enterToNext} />
+          )}
+          {activeTab === 'digital' && (
+            <DigitalTab onAdd={handleAddItem} onKeyDown={enterToNext} />
+          )}
+          {activeTab === 'papelaria' && (
+            <PapelariaTab
+              onAdd={handleAddItem}
+              onKeyDown={enterToNext}
+              tableRef={tableRef}
+              itensPersonalizados={itensPersonalizados}
+              onAddPersonalizado={handleAddPersonalizado}
+              onUpdatePersonalizado={handleUpdatePersonalizado}
+              onRemovePersonalizado={handleRemovePersonalizado}
+              onAddPersonalizadoToCarrinho={handleAddPersonalizadoToCarrinho}
+            />
+          )}
 
-          {/* ADICIONAR POR CÓDIGO DO PRODUTO */}
+          {/* ADICIONAR POR CÓDIGO */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-gray-800 flex items-center gap-2">
@@ -603,6 +573,7 @@ export default function Comanda() {
           </div>
         </div>
 
+        {/* RESUMO */}
         <div className="lg:col-span-1">
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 sticky top-24">
             <div className="p-4 border-b border-gray-200 bg-gray-50 rounded-t-lg flex justify-between items-center">
@@ -623,7 +594,9 @@ export default function Comanda() {
                         {item.nome}
                       </p>
                       <p className="text-xs text-gray-500">
-                        {item.formato} {item.gramatura && `• ${item.gramatura}`} {item.tipoCor && `• ${item.tipoCor}`} • {item.quantidade} un
+                        {[item.formato, item.gramatura, item.tipoCor, `${item.quantidade} un`]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </p>
                     </div>
                     <div className="text-right">
@@ -668,169 +641,71 @@ export default function Comanda() {
 }
 
 // ==========================================
-// COMPONENTE DA LINHA (serviços fixos)
+// ABA: IMPRESSÃO (independente)
 // ==========================================
-function LinhaServico({
+function ImpressaoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+          <tr>
+            <th className="p-3">Serviço</th>
+            <th className="p-3 w-40">Formato</th>
+            <th className="p-3 w-28">Gramatura</th>
+            <th className="p-3 w-24">COR</th>
+            <th className="p-3 w-20">Qtd</th>
+            <th className="p-3 w-24">Unit.</th>
+            <th className="p-3 w-16 text-center">Add</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {servicosConfig.impressao.map(s => (
+            <LinhaImpressao key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function LinhaImpressao({
   servico,
-  categoria,
   onAdd,
   onKeyDown,
 }: {
   servico: ServicoConfig
-  categoria: Categoria
-  onAdd: (
-    categoria: Categoria,
-    servicoNome: string,
-    formato: string,
-    gramatura: string,
-    tipoCor: string,
-    qtdStr: string,
-    valorStr: string
-  ) => void
-  onKeyDown: (e: KeyboardEvent<HTMLElement>) => void
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
 }) {
-  const formatoInputLivre = categoria === 'acabamento' && ACABAMENTO_FORMATO_INPUT_LIVRE.includes(servico.nome)
-  const tipoInputLivre = categoria === 'acabamento' && ACABAMENTO_TIPO_INPUT_LIVRE.includes(servico.nome)
-  const formatoSelect = categoria === 'acabamento' ? ACABAMENTO_FORMATO_SELECT[servico.nome] : undefined
-  const descricaoUnica = SERVICOS_DESCRICAO_UNICA.includes(servico.nome)
-
-  const [formato, setFormato] = useState(formatoSelect ? formatoSelect[0] : (servico.formatos[0] || ''))
+  const [formato, setFormato] = useState(servico.formatos[0] || '')
   const [medidaFormato, setMedidaFormato] = useState('')
   const [gramatura, setGramatura] = useState(servico.gramaturas[0] || '')
   const [medidaGramatura, setMedidaGramatura] = useState('')
   const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
-  const [medidaTipoCor, setMedidaTipoCor] = useState('')
   const [quantidade, setQuantidade] = useState('1')
-  const [descricao, setDescricao] = useState('')
   const precoBase = precosExemplo[servico.nome] || 0
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
-    if (formatoInputLivre && !medidaFormato.trim()) {
-      return alert('Preencha a medida/descrição do formato.')
-    }
     if (formato === 'Personalizado' && !medidaFormato.trim()) {
       return alert('Preencha o formato personalizado.')
     }
     if (gramatura === 'Personalizado' && !medidaGramatura.trim()) {
       return alert('Preencha a gramatura personalizada.')
     }
-    if ((tipoInputLivre || tipoCor === 'Personalizado') && !medidaTipoCor.trim()) {
-      return alert('Preencha o tipo/cor personalizado.')
-    }
 
-    const formatoFinal = formatoSelect
-      ? formato
-      : formatoInputLivre
-        ? medidaFormato
-        : (formato === 'Personalizado' ? medidaFormato : formato)
+    const formatoFinal = formato === 'Personalizado' ? medidaFormato : formato
     const gramaturaFinal = gramatura === 'Personalizado' ? medidaGramatura : gramatura
-    const tipoCorFinal = tipoInputLivre
-      ? medidaTipoCor
-      : (tipoCor === 'Personalizado' ? medidaTipoCor : tipoCor)
 
-    if (descricaoUnica) {
-      if (!descricao.trim()) return alert('Descreva o serviço externo.')
-      onAdd(categoria, servico.nome, descricao, '', '', '1', valorUnit)
-      setDescricao('')
-      setValorUnit('0,00')
-      return
-    }
+    onAdd('impressao', servico.nome, formatoFinal, gramaturaFinal, tipoCor, quantidade, valorUnit)
 
-    onAdd(categoria, servico.nome, formatoFinal, gramaturaFinal, tipoCorFinal, quantidade, valorUnit)
     setQuantidade('1')
     setValorUnit(precoBase.toFixed(2).replace('.', ','))
     setMedidaFormato('')
     setMedidaGramatura('')
-    setMedidaTipoCor('')
-  }
-
-  if (descricaoUnica) {
-    return (
-      <tr className="hover:bg-gray-50 transition-colors bg-purple-50/30">
-        <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
-        <td className="p-3" colSpan={categoria === 'impressao' ? 4 : 3}>
-          <input
-            type="text"
-            value={descricao}
-            onChange={e => setDescricao(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Descreva o serviço externo (ex: Revelação de fotos, Encadernação térmica...)"
-            className="w-full px-2 py-1 border border-purple-300 bg-purple-50 rounded text-sm"
-          />
-        </td>
-        <td className="p-3">
-          <input
-            type="text"
-            value={valorUnit}
-            onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
-            onKeyDown={onKeyDown}
-            onBlur={() => {
-              const val = parseFloat(valorUnit.replace(',', '.')) || 0
-              setValorUnit(val.toFixed(2).replace('.', ','))
-            }}
-            className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
-          />
-        </td>
-        <td className="p-3 text-center">
-          <button
-            onClick={handleAddClick}
-            disabled={!descricao.trim()}
-            className="bg-purple-100 text-purple-600 hover:bg-purple-200 p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <Plus size={16} />
-          </button>
-        </td>
-      </tr>
-    )
-  }
-
-  if (categoria === 'papelaria') {
-    const qtdNum = parseInt(quantidade) || 0
-    const unitNum = parseFloat(valorUnit.replace(',', '.')) || 0
-    const total = qtdNum * unitNum
-    const totalFormatado = total.toFixed(2).replace('.', ',')
-
-    return (
-      <tr className="hover:bg-gray-50 transition-colors">
-        <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
-        <td className="p-3">
-          <input
-            type="number"
-            min="1"
-            value={quantidade}
-            onChange={e => setQuantidade(e.target.value)}
-            onKeyDown={onKeyDown}
-            className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
-          />
-        </td>
-        <td className="p-3">
-          <input
-            type="text"
-            value={valorUnit}
-            onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
-            onKeyDown={onKeyDown}
-            onBlur={() => {
-              const val = parseFloat(valorUnit.replace(',', '.')) || 0
-              setValorUnit(val.toFixed(2).replace('.', ','))
-            }}
-            className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
-          />
-        </td>
-        <td className="p-3 text-center font-semibold text-gray-800">
-          R$ {totalFormatado}
-        </td>
-        <td className="p-3 text-center">
-          <button
-            onClick={handleAddClick}
-            disabled={qtdNum <= 0 || unitNum <= 0}
-            className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <Plus size={16} />
-          </button>
-        </td>
-      </tr>
-    )
+    setFormato(servico.formatos[0] || '')
+    setGramatura(servico.gramaturas[0] || '')
+    setTipoCor(servico.opcoes[0] || '')
   }
 
   return (
@@ -838,20 +713,7 @@ function LinhaServico({
       <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
 
       <td className="p-3">
-        {formatoSelect ? (
-          <select value={formato} onChange={e => setFormato(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm">
-            {formatoSelect.map(f => <option key={f} value={f}>{f}</option>)}
-          </select>
-        ) : formatoInputLivre ? (
-          <input
-            type="text"
-            value={medidaFormato}
-            onChange={e => setMedidaFormato(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ex: A4, 100x200mm..."
-            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
-          />
-        ) : formato === 'Personalizado' ? (
+        {formato === 'Personalizado' ? (
           <input
             type="text"
             value={medidaFormato}
@@ -861,59 +723,59 @@ function LinhaServico({
             className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
           />
         ) : (
-          <select value={formato} onChange={e => setFormato(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm">
+          <select
+            value={formato}
+            onChange={e => setFormato(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          >
             {servico.formatos.map(f => <option key={f} value={f}>{f}</option>)}
           </select>
         )}
       </td>
 
-      {categoria === 'impressao' && (
-        <td className="p-3">
-          {gramatura === 'Personalizado' ? (
-            <input
-              type="text"
-              value={medidaGramatura}
-              onChange={e => setMedidaGramatura(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Ex: 180gr"
-              className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
-            />
-          ) : (
-            <select value={gramatura} onChange={e => setGramatura(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm">
-              {servico.gramaturas.map(g => <option key={g} value={g}>{g}</option>)}
-            </select>
-          )}
-        </td>
-      )}
-
       <td className="p-3">
-        {tipoInputLivre ? (
+        {gramatura === 'Personalizado' ? (
           <input
             type="text"
-            value={medidaTipoCor}
-            onChange={e => setMedidaTipoCor(e.target.value)}
+            value={medidaGramatura}
+            onChange={e => setMedidaGramatura(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Ex: Dourado, Prateado..."
-            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
-          />
-        ) : tipoCor === 'Personalizado' ? (
-          <input
-            type="text"
-            value={medidaTipoCor}
-            onChange={e => setMedidaTipoCor(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ex: Dourado, Prateado..."
+            placeholder="Ex: 180gr"
             className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
           />
         ) : (
-          <select value={tipoCor} onChange={e => setTipoCor(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm">
-            {servico.opcoes.map(o => <option key={o} value={o}>{o}</option>)}
+          <select
+            value={gramatura}
+            onChange={e => setGramatura(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          >
+            {servico.gramaturas.map(g => <option key={g} value={g}>{g}</option>)}
           </select>
         )}
       </td>
 
       <td className="p-3">
-        <input type="number" min="1" value={quantidade} onChange={e => setQuantidade(e.target.value)} onKeyDown={onKeyDown} className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center" />
+        <select
+          value={tipoCor}
+          onChange={e => setTipoCor(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+        >
+          {servico.opcoes.map(o => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </td>
+
+      <td className="p-3">
+        <input
+          type="number"
+          min="1"
+          value={quantidade}
+          onChange={e => setQuantidade(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
       </td>
       <td className="p-3">
         <input
@@ -938,8 +800,521 @@ function LinhaServico({
 }
 
 // ==========================================
-// COMPONENTE DA LINHA PERSONALIZADA (Papelaria)
+// ABA: PLOTAGEM
 // ==========================================
+function PlotagemTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+          <tr>
+            <th className="p-3">Serviço</th>
+            <th className="p-3 w-40">Formato</th>
+            <th className="p-3 w-24">COR</th>
+            <th className="p-3 w-20">Qtd</th>
+            <th className="p-3 w-24">Unit.</th>
+            <th className="p-3 w-16 text-center">Add</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {servicosConfig.plotagem.map(s => (
+            <LinhaSimples key={s.nome} servico={s} categoria="plotagem" onAdd={onAdd} onKeyDown={onKeyDown} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// ==========================================
+// ABA: DIGITAL
+// ==========================================
+function DigitalTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+          <tr>
+            <th className="p-3">Serviço</th>
+            <th className="p-3 w-40">Formato</th>
+            <th className="p-3 w-32">COR</th>
+            <th className="p-3 w-20">Qtd</th>
+            <th className="p-3 w-24">Unit.</th>
+            <th className="p-3 w-16 text-center">Add</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {servicosConfig.digital.map(s => (
+            <LinhaSimples key={s.nome} servico={s} categoria="digital" onAdd={onAdd} onKeyDown={onKeyDown} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// Linha compartilhada apenas por Plotagem e Digital (mesma estrutura: sem gramatura)
+function LinhaSimples({
+  servico,
+  categoria,
+  onAdd,
+  onKeyDown,
+}: {
+  servico: ServicoConfig
+  categoria: 'plotagem' | 'digital'
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+}) {
+  const [formato, setFormato] = useState(servico.formatos[0] || '')
+  const [medidaFormato, setMedidaFormato] = useState('')
+  const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
+  const [quantidade, setQuantidade] = useState('1')
+  const precoBase = precosExemplo[servico.nome] || 0
+  const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
+
+  const handleAddClick = () => {
+    if (formato === 'Personalizado' && !medidaFormato.trim()) {
+      return alert('Preencha o formato personalizado.')
+    }
+
+    const formatoFinal = formato === 'Personalizado' ? medidaFormato : formato
+    onAdd(categoria, servico.nome, formatoFinal, '', tipoCor, quantidade, valorUnit)
+
+    setQuantidade('1')
+    setValorUnit(precoBase.toFixed(2).replace('.', ','))
+    setMedidaFormato('')
+    setFormato(servico.formatos[0] || '')
+    setTipoCor(servico.opcoes[0] || '')
+  }
+
+  return (
+    <tr className="hover:bg-gray-50 transition-colors">
+      <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
+
+      <td className="p-3">
+        {formato === 'Personalizado' ? (
+          <input
+            type="text"
+            value={medidaFormato}
+            onChange={e => setMedidaFormato(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Ex: 200 x 300 mm"
+            className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
+          />
+        ) : (
+          <select
+            value={formato}
+            onChange={e => setFormato(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          >
+            {servico.formatos.map(f => <option key={f} value={f}>{f}</option>)}
+          </select>
+        )}
+      </td>
+
+      <td className="p-3">
+        <select
+          value={tipoCor}
+          onChange={e => setTipoCor(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+        >
+          {servico.opcoes.map(o => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </td>
+
+      <td className="p-3">
+        <input
+          type="number"
+          min="1"
+          value={quantidade}
+          onChange={e => setQuantidade(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3">
+        <input
+          type="text"
+          value={valorUnit}
+          onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            const val = parseFloat(valorUnit.replace(',', '.')) || 0
+            setValorUnit(val.toFixed(2).replace('.', ','))
+          }}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3 text-center">
+        <button onClick={handleAddClick} className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full">
+          <Plus size={16} />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
+// ==========================================
+// ABA: ACABAMENTO (independente)
+// ==========================================
+function AcabamentoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+          <tr>
+            <th className="p-3">Serviço</th>
+            <th className="p-3 w-40">Formato</th>
+            <th className="p-3 w-32">TIPO</th>
+            <th className="p-3 w-20">Qtd</th>
+            <th className="p-3 w-24">Unit.</th>
+            <th className="p-3 w-16 text-center">Add</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {servicosConfig.acabamento.map(s => {
+            if (SERVICOS_DESCRICAO_UNICA.includes(s.nome)) {
+              return <LinhaServicoExterno key={s.nome} onAdd={onAdd} onKeyDown={onKeyDown} />
+            }
+            return <LinhaAcabamento key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function LinhaAcabamento({
+  servico,
+  onAdd,
+  onKeyDown,
+}: {
+  servico: ServicoConfig
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+}) {
+  const opcoesFormato = ACABAMENTO_FORMATO_OPCOES[servico.nome] || []
+  const temOpcoesFormato = opcoesFormato.length > 0
+  const tipoInputLivre = ACABAMENTO_TIPO_INPUT_LIVRE.includes(servico.nome)
+
+  const [formato, setFormato] = useState(temOpcoesFormato ? opcoesFormato[0] : '')
+  const [medidaFormato, setMedidaFormato] = useState('')
+  const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
+  const [medidaTipoCor, setMedidaTipoCor] = useState('')
+  const [quantidade, setQuantidade] = useState('1')
+  const precoBase = precosExemplo[servico.nome] || 0
+  const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
+
+  const handleAddClick = () => {
+    if (temOpcoesFormato) {
+      if (formato === '__outro__' && !medidaFormato.trim()) {
+        return alert('Preencha a opção de acabamento (Formato).')
+      }
+    } else if (!medidaFormato.trim()) {
+      return alert('Preencha a opção de acabamento (Formato).')
+    }
+
+    if (tipoInputLivre && !medidaTipoCor.trim()) {
+      return alert('Preencha o TIPO.')
+    }
+
+    const formatoFinal = temOpcoesFormato
+      ? (formato === '__outro__' ? medidaFormato.trim() : formato)
+      : medidaFormato.trim()
+    const tipoCorFinal = tipoInputLivre ? medidaTipoCor : tipoCor
+
+    onAdd('acabamento', servico.nome, formatoFinal, '', tipoCorFinal, quantidade, valorUnit)
+
+    setQuantidade('1')
+    setValorUnit(precoBase.toFixed(2).replace('.', ','))
+    setMedidaFormato('')
+    setMedidaTipoCor('')
+    setFormato(temOpcoesFormato ? opcoesFormato[0] : '')
+    if (!tipoInputLivre) setTipoCor(servico.opcoes[0] || '')
+  }
+
+  return (
+    <tr className="hover:bg-gray-50 transition-colors">
+      <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
+
+      <td className="p-3">
+        {temOpcoesFormato ? (
+          <div className="space-y-1">
+            <select
+              value={formato}
+              onChange={e => setFormato(e.target.value)}
+              onKeyDown={onKeyDown}
+              className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+            >
+              {opcoesFormato.map(f => <option key={f} value={f}>{f}</option>)}
+              <option value="__outro__">Outro…</option>
+            </select>
+            {formato === '__outro__' && (
+              <input
+                type="text"
+                value={medidaFormato}
+                onChange={e => setMedidaFormato(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="Digite a opção..."
+                className="w-full px-2 py-1 border border-blue-400 bg-blue-50 rounded text-sm"
+              />
+            )}
+          </div>
+        ) : (
+          <input
+            type="text"
+            value={medidaFormato}
+            onChange={e => setMedidaFormato(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Digite a opção..."
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          />
+        )}
+      </td>
+
+      <td className="p-3">
+        {tipoInputLivre ? (
+          <input
+            type="text"
+            value={medidaTipoCor}
+            onChange={e => setMedidaTipoCor(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Ex: Prata, Dourado..."
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          />
+        ) : (
+          <select
+            value={tipoCor}
+            onChange={e => setTipoCor(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+          >
+            {servico.opcoes.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        )}
+      </td>
+
+      <td className="p-3">
+        <input
+          type="number"
+          min="1"
+          value={quantidade}
+          onChange={e => setQuantidade(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3">
+        <input
+          type="text"
+          value={valorUnit}
+          onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            const val = parseFloat(valorUnit.replace(',', '.')) || 0
+            setValorUnit(val.toFixed(2).replace('.', ','))
+          }}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3 text-center">
+        <button onClick={handleAddClick} className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full">
+          <Plus size={16} />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
+function LinhaServicoExterno({
+  onAdd,
+  onKeyDown,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+}) {
+  const [descricao, setDescricao] = useState('')
+  const [valorUnit, setValorUnit] = useState('0,00')
+
+  const handleAddClick = () => {
+    if (!descricao.trim()) return alert('Descreva o serviço externo.')
+    onAdd('acabamento', 'Serviço Externo', descricao, '', '', '1', valorUnit)
+    setDescricao('')
+    setValorUnit('0,00')
+  }
+
+  return (
+    <tr className="hover:bg-gray-50 transition-colors bg-purple-50/30">
+      <td className="p-3 font-medium text-gray-800">Serviço Externo</td>
+      <td className="p-3" colSpan={3}>
+        <input
+          type="text"
+          value={descricao}
+          onChange={e => setDescricao(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Descreva o serviço externo (ex: Revelação de fotos, Encadernação térmica...)"
+          className="w-full px-2 py-1 border border-purple-300 bg-purple-50 rounded text-sm"
+        />
+      </td>
+      <td className="p-3">
+        <input
+          type="text"
+          value={valorUnit}
+          onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            const val = parseFloat(valorUnit.replace(',', '.')) || 0
+            setValorUnit(val.toFixed(2).replace('.', ','))
+          }}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3 text-center">
+        <button
+          onClick={handleAddClick}
+          disabled={!descricao.trim()}
+          className="bg-purple-100 text-purple-600 hover:bg-purple-200 p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <Plus size={16} />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
+// ==========================================
+// ABA: PAPELARIA (independente)
+// ==========================================
+function PapelariaTab({
+  onAdd,
+  onKeyDown,
+  tableRef,
+  itensPersonalizados,
+  onAddPersonalizado,
+  onUpdatePersonalizado,
+  onRemovePersonalizado,
+  onAddPersonalizadoToCarrinho,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+  tableRef: RefObject<HTMLTableElement>
+  itensPersonalizados: ItemPapelariaPersonalizado[]
+  onAddPersonalizado: () => void
+  onUpdatePersonalizado: (id: string, campo: keyof ItemPapelariaPersonalizado, valor: string) => void
+  onRemovePersonalizado: (id: string) => void
+  onAddPersonalizadoToCarrinho: (item: ItemPapelariaPersonalizado) => void
+}) {
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+      <table ref={tableRef} className="w-full text-sm text-left">
+        <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+          <tr>
+            <th className="p-3">Produto</th>
+            <th className="p-3 w-20">Quant.</th>
+            <th className="p-3 w-24">Unit.</th>
+            <th className="p-3 w-24">Total</th>
+            <th className="p-3 w-16 text-center">Add</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {servicosConfig.papelaria.map(s => (
+            <LinhaPapelaria key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+          ))}
+          {itensPersonalizados.map(item => (
+            <LinhaPersonalizada
+              key={item.id}
+              item={item}
+              onUpdate={onUpdatePersonalizado}
+              onAdd={onAddPersonalizadoToCarrinho}
+              onRemove={onRemovePersonalizado}
+              onKeyDown={onKeyDown}
+            />
+          ))}
+          <tr className="hover:bg-blue-50 transition-colors cursor-pointer" onClick={onAddPersonalizado}>
+            <td className="p-3 text-blue-600 font-medium" colSpan={4}>
+              <Plus size={16} className="inline mr-2" />
+              Personalizar / Adicionar outro produto
+            </td>
+            <td className="p-3 text-center">
+              <button className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full">
+                <Plus size={16} />
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function LinhaPapelaria({
+  servico,
+  onAdd,
+  onKeyDown,
+}: {
+  servico: ServicoConfig
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+}) {
+  const [quantidade, setQuantidade] = useState('1')
+  const precoBase = precosExemplo[servico.nome] || 0
+  const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
+
+  const qtdNum = parseInt(quantidade) || 0
+  const unitNum = parseFloat(valorUnit.replace(',', '.')) || 0
+  const total = qtdNum * unitNum
+  const totalFormatado = total.toFixed(2).replace('.', ',')
+
+  const handleAddClick = () => {
+    onAdd('papelaria', servico.nome, '', '', '', quantidade, valorUnit)
+    setQuantidade('1')
+    setValorUnit(precoBase.toFixed(2).replace('.', ','))
+  }
+
+  return (
+    <tr className="hover:bg-gray-50 transition-colors">
+      <td className="p-3 font-medium text-gray-800">{servico.nome}</td>
+      <td className="p-3">
+        <input
+          type="number"
+          min="1"
+          value={quantidade}
+          onChange={e => setQuantidade(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3">
+        <input
+          type="text"
+          value={valorUnit}
+          onChange={e => setValorUnit(e.target.value.replace(/[^0-9,]/g, ''))}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            const val = parseFloat(valorUnit.replace(',', '.')) || 0
+            setValorUnit(val.toFixed(2).replace('.', ','))
+          }}
+          className="w-full px-2 py-1 border border-gray-300 rounded text-sm text-center"
+        />
+      </td>
+      <td className="p-3 text-center font-semibold text-gray-800">
+        R$ {totalFormatado}
+      </td>
+      <td className="p-3 text-center">
+        <button
+          onClick={handleAddClick}
+          disabled={qtdNum <= 0 || unitNum <= 0}
+          className="bg-blue-100 text-blue-600 hover:bg-blue-200 p-1.5 rounded-full disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <Plus size={16} />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
 function LinhaPersonalizada({
   item,
   onUpdate,
@@ -951,7 +1326,7 @@ function LinhaPersonalizada({
   onUpdate: (id: string, campo: keyof ItemPapelariaPersonalizado, valor: string) => void
   onAdd: (item: ItemPapelariaPersonalizado) => void
   onRemove: (id: string) => void
-  onKeyDown: (e: KeyboardEvent<HTMLElement>) => void
+  onKeyDown: OnKeyDownFn
 }) {
   const qtdNum = parseInt(item.quantidade) || 0
   const unitNum = parseFloat(item.unitario.replace(',', '.')) || 0
