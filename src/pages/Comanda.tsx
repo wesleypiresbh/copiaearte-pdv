@@ -55,6 +55,7 @@ type OnAddFn = (
 ) => void
 
 type OnKeyDownFn = (e: KeyboardEvent<HTMLElement>) => void
+type PrecosMap = Record<string, number>
 
 // ==========================================
 // CONFIG
@@ -99,6 +100,7 @@ const servicosConfig: Record<Categoria, ServicoConfig[]> = {
   ],
 }
 
+// Fallback de preços (usado se a tabela servicos_precos ainda não existir)
 const precosExemplo: Record<string, number> = {
   'Cópia': 1.00,
   'Impressão AP': 1.80,
@@ -172,6 +174,9 @@ export default function Comanda() {
   const [salvando, setSalvando] = useState(false)
   const [itensPersonalizados, setItensPersonalizados] = useState<ItemPapelariaPersonalizado[]>([])
 
+  const [precos, setPrecos] = useState<PrecosMap>(precosExemplo)
+  const [precosLoaded, setPrecosLoaded] = useState(false)
+
   const [codigosProdutos, setCodigosProdutos] = useState<CodigoProduto[]>([])
   const [codigoInput, setCodigoInput] = useState('')
   const [codigoEncontrado, setCodigoEncontrado] = useState<CodigoProduto | null>(null)
@@ -179,6 +184,32 @@ export default function Comanda() {
   const [codigoDescricao, setCodigoDescricao] = useState('')
   const [codigoQuantidade, setCodigoQuantidade] = useState('1')
   const [codigoValorUnit, setCodigoValorUnit] = useState('0,00')
+
+  // Carrega preços dos serviços fixos do banco (fallback: precosExemplo)
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      try {
+        const { data, error } = await supabase
+          .from('servicos_precos')
+          .select('nome, preco')
+        if (!error && data && mounted) {
+          setPrecos(prev => {
+            const merged: PrecosMap = { ...prev }
+            for (const row of data as Array<{ nome: string; preco: number }>) {
+              merged[row.nome] = Number(row.preco)
+            }
+            return merged
+          })
+        }
+      } catch {
+        // mantém fallback
+      } finally {
+        if (mounted) setPrecosLoaded(true)
+      }
+    })()
+    return () => { mounted = false }
+  }, [])
 
   useEffect(() => {
     async function fetchCodigos() {
@@ -282,8 +313,9 @@ export default function Comanda() {
         .from('codigos_produtos')
         .select('codigo, descricao, preco_base')
         .eq('codigo', codNum)
-        .maybeSingle()
-      if (data) encontrado = data as CodigoProduto
+        .order('codigo', { ascending: true })
+        .limit(1)
+      if (data && data.length > 0) encontrado = data[0] as CodigoProduto
     }
 
     if (encontrado) {
@@ -421,30 +453,39 @@ export default function Comanda() {
             ))}
           </div>
 
-          {/* Conteúdo da aba — cada uma é independente */}
-          {activeTab === 'impressao' && (
-            <ImpressaoTab onAdd={handleAddItem} onKeyDown={enterToNext} />
-          )}
-          {activeTab === 'plotagem' && (
-            <PlotagemTab onAdd={handleAddItem} onKeyDown={enterToNext} />
-          )}
-          {activeTab === 'acabamento' && (
-            <AcabamentoTab onAdd={handleAddItem} onKeyDown={enterToNext} />
-          )}
-          {activeTab === 'digital' && (
-            <DigitalTab onAdd={handleAddItem} onKeyDown={enterToNext} />
-          )}
-          {activeTab === 'papelaria' && (
-            <PapelariaTab
-              onAdd={handleAddItem}
-              onKeyDown={enterToNext}
-              tableRef={tableRef}
-              itensPersonalizados={itensPersonalizados}
-              onAddPersonalizado={handleAddPersonalizado}
-              onUpdatePersonalizado={handleUpdatePersonalizado}
-              onRemovePersonalizado={handleRemovePersonalizado}
-              onAddPersonalizadoToCarrinho={handleAddPersonalizadoToCarrinho}
-            />
+          {/* Conteúdo da aba — cada uma é independente; espera os preços carregarem */}
+          {!precosLoaded ? (
+            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-400 text-sm">
+              Carregando preços...
+            </div>
+          ) : (
+            <>
+              {activeTab === 'impressao' && (
+                <ImpressaoTab onAdd={handleAddItem} onKeyDown={enterToNext} precos={precos} />
+              )}
+              {activeTab === 'plotagem' && (
+                <PlotagemTab onAdd={handleAddItem} onKeyDown={enterToNext} precos={precos} />
+              )}
+              {activeTab === 'acabamento' && (
+                <AcabamentoTab onAdd={handleAddItem} onKeyDown={enterToNext} precos={precos} />
+              )}
+              {activeTab === 'digital' && (
+                <DigitalTab onAdd={handleAddItem} onKeyDown={enterToNext} precos={precos} />
+              )}
+              {activeTab === 'papelaria' && (
+                <PapelariaTab
+                  onAdd={handleAddItem}
+                  onKeyDown={enterToNext}
+                  tableRef={tableRef}
+                  itensPersonalizados={itensPersonalizados}
+                  onAddPersonalizado={handleAddPersonalizado}
+                  onUpdatePersonalizado={handleUpdatePersonalizado}
+                  onRemovePersonalizado={handleRemovePersonalizado}
+                  onAddPersonalizadoToCarrinho={handleAddPersonalizadoToCarrinho}
+                  precos={precos}
+                />
+              )}
+            </>
           )}
 
           {/* ADICIONAR POR CÓDIGO */}
@@ -643,7 +684,13 @@ export default function Comanda() {
 // ==========================================
 // ABA: IMPRESSÃO (independente)
 // ==========================================
-function ImpressaoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+function ImpressaoTab({
+  onAdd, onKeyDown, precos,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+  precos: PrecosMap
+}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -660,7 +707,7 @@ function ImpressaoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDo
         </thead>
         <tbody className="divide-y divide-gray-100">
           {servicosConfig.impressao.map(s => (
-            <LinhaImpressao key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+            <LinhaImpressao key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
           ))}
         </tbody>
       </table>
@@ -669,13 +716,12 @@ function ImpressaoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDo
 }
 
 function LinhaImpressao({
-  servico,
-  onAdd,
-  onKeyDown,
+  servico, onAdd, onKeyDown, precos,
 }: {
   servico: ServicoConfig
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
+  precos: PrecosMap
 }) {
   const [formato, setFormato] = useState(servico.formatos[0] || '')
   const [medidaFormato, setMedidaFormato] = useState('')
@@ -683,7 +729,7 @@ function LinhaImpressao({
   const [medidaGramatura, setMedidaGramatura] = useState('')
   const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
   const [quantidade, setQuantidade] = useState('1')
-  const precoBase = precosExemplo[servico.nome] || 0
+  const precoBase = precos[servico.nome] ?? 0
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
@@ -802,7 +848,13 @@ function LinhaImpressao({
 // ==========================================
 // ABA: PLOTAGEM
 // ==========================================
-function PlotagemTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+function PlotagemTab({
+  onAdd, onKeyDown, precos,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+  precos: PrecosMap
+}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -818,7 +870,7 @@ function PlotagemTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDow
         </thead>
         <tbody className="divide-y divide-gray-100">
           {servicosConfig.plotagem.map(s => (
-            <LinhaSimples key={s.nome} servico={s} categoria="plotagem" onAdd={onAdd} onKeyDown={onKeyDown} />
+            <LinhaSimples key={s.nome} servico={s} categoria="plotagem" onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
           ))}
         </tbody>
       </table>
@@ -829,7 +881,13 @@ function PlotagemTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDow
 // ==========================================
 // ABA: DIGITAL
 // ==========================================
-function DigitalTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+function DigitalTab({
+  onAdd, onKeyDown, precos,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+  precos: PrecosMap
+}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -845,7 +903,7 @@ function DigitalTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDown
         </thead>
         <tbody className="divide-y divide-gray-100">
           {servicosConfig.digital.map(s => (
-            <LinhaSimples key={s.nome} servico={s} categoria="digital" onAdd={onAdd} onKeyDown={onKeyDown} />
+            <LinhaSimples key={s.nome} servico={s} categoria="digital" onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
           ))}
         </tbody>
       </table>
@@ -855,21 +913,19 @@ function DigitalTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDown
 
 // Linha compartilhada apenas por Plotagem e Digital (mesma estrutura: sem gramatura)
 function LinhaSimples({
-  servico,
-  categoria,
-  onAdd,
-  onKeyDown,
+  servico, categoria, onAdd, onKeyDown, precos,
 }: {
   servico: ServicoConfig
   categoria: 'plotagem' | 'digital'
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
+  precos: PrecosMap
 }) {
   const [formato, setFormato] = useState(servico.formatos[0] || '')
   const [medidaFormato, setMedidaFormato] = useState('')
   const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
   const [quantidade, setQuantidade] = useState('1')
-  const precoBase = precosExemplo[servico.nome] || 0
+  const precoBase = precos[servico.nome] ?? 0
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
@@ -959,7 +1015,13 @@ function LinhaSimples({
 // ==========================================
 // ABA: ACABAMENTO (independente)
 // ==========================================
-function AcabamentoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyDownFn }) {
+function AcabamentoTab({
+  onAdd, onKeyDown, precos,
+}: {
+  onAdd: OnAddFn
+  onKeyDown: OnKeyDownFn
+  precos: PrecosMap
+}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -976,9 +1038,9 @@ function AcabamentoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyD
         <tbody className="divide-y divide-gray-100">
           {servicosConfig.acabamento.map(s => {
             if (SERVICOS_DESCRICAO_UNICA.includes(s.nome)) {
-              return <LinhaServicoExterno key={s.nome} onAdd={onAdd} onKeyDown={onKeyDown} />
+              return <LinhaServicoExterno key={s.nome} onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
             }
-            return <LinhaAcabamento key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+            return <LinhaAcabamento key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
           })}
         </tbody>
       </table>
@@ -987,13 +1049,12 @@ function AcabamentoTab({ onAdd, onKeyDown }: { onAdd: OnAddFn; onKeyDown: OnKeyD
 }
 
 function LinhaAcabamento({
-  servico,
-  onAdd,
-  onKeyDown,
+  servico, onAdd, onKeyDown, precos,
 }: {
   servico: ServicoConfig
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
+  precos: PrecosMap
 }) {
   const opcoesFormato = ACABAMENTO_FORMATO_OPCOES[servico.nome] || []
   const temOpcoesFormato = opcoesFormato.length > 0
@@ -1004,7 +1065,7 @@ function LinhaAcabamento({
   const [tipoCor, setTipoCor] = useState(servico.opcoes[0] || '')
   const [medidaTipoCor, setMedidaTipoCor] = useState('')
   const [quantidade, setQuantidade] = useState('1')
-  const precoBase = precosExemplo[servico.nome] || 0
+  const precoBase = precos[servico.nome] ?? 0
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
@@ -1129,20 +1190,21 @@ function LinhaAcabamento({
 }
 
 function LinhaServicoExterno({
-  onAdd,
-  onKeyDown,
+  onAdd, onKeyDown, precos,
 }: {
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
+  precos: PrecosMap
 }) {
+  const precoBase = precos['Serviço Externo'] ?? 0
   const [descricao, setDescricao] = useState('')
-  const [valorUnit, setValorUnit] = useState('0,00')
+  const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const handleAddClick = () => {
     if (!descricao.trim()) return alert('Descreva o serviço externo.')
     onAdd('acabamento', 'Serviço Externo', descricao, '', '', '1', valorUnit)
     setDescricao('')
-    setValorUnit('0,00')
+    setValorUnit(precoBase.toFixed(2).replace('.', ','))
   }
 
   return (
@@ -1196,6 +1258,7 @@ function PapelariaTab({
   onUpdatePersonalizado,
   onRemovePersonalizado,
   onAddPersonalizadoToCarrinho,
+  precos,
 }: {
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
@@ -1205,6 +1268,7 @@ function PapelariaTab({
   onUpdatePersonalizado: (id: string, campo: keyof ItemPapelariaPersonalizado, valor: string) => void
   onRemovePersonalizado: (id: string) => void
   onAddPersonalizadoToCarrinho: (item: ItemPapelariaPersonalizado) => void
+  precos: PrecosMap
 }) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
@@ -1220,7 +1284,7 @@ function PapelariaTab({
         </thead>
         <tbody className="divide-y divide-gray-100">
           {servicosConfig.papelaria.map(s => (
-            <LinhaPapelaria key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} />
+            <LinhaPapelaria key={s.nome} servico={s} onAdd={onAdd} onKeyDown={onKeyDown} precos={precos} />
           ))}
           {itensPersonalizados.map(item => (
             <LinhaPersonalizada
@@ -1250,16 +1314,15 @@ function PapelariaTab({
 }
 
 function LinhaPapelaria({
-  servico,
-  onAdd,
-  onKeyDown,
+  servico, onAdd, onKeyDown, precos,
 }: {
   servico: ServicoConfig
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
+  precos: PrecosMap
 }) {
   const [quantidade, setQuantidade] = useState('1')
-  const precoBase = precosExemplo[servico.nome] || 0
+  const precoBase = precos[servico.nome] ?? 0
   const [valorUnit, setValorUnit] = useState(precoBase.toFixed(2).replace('.', ','))
 
   const qtdNum = parseInt(quantidade) || 0

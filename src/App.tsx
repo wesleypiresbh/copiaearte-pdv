@@ -5,6 +5,7 @@ import Dashboard from './pages/Dashboard'
 import Comanda from './pages/Comanda'
 import Usuarios from './pages/Usuarios'
 import TrocarSenha from './pages/TrocarSenha'
+import CodigosPrecos from './pages/CodigosPrecos'
 
 function App() {
   const { session, perfil, loading } = useAuth()
@@ -40,6 +41,7 @@ function App() {
       <Route path="/" element={<Dashboard />} />
       <Route path="/comanda" element={<Comanda />} />
       <Route path="/usuarios" element={<Usuarios />} />
+      <Route path="/codigos-precos" element={<CodigosPrecos />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
