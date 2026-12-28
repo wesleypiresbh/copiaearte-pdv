@@ -1199,7 +1199,7 @@ function PapelariaTab({
 }: {
   onAdd: OnAddFn
   onKeyDown: OnKeyDownFn
-  tableRef: RefObject<HTMLTableElement>
+  tableRef: RefObject<HTMLTableElement | null>
   itensPersonalizados: ItemPapelariaPersonalizado[]
   onAddPersonalizado: () => void
   onUpdatePersonalizado: (id: string, campo: keyof ItemPapelariaPersonalizado, valor: string) => void
