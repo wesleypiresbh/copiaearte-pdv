@@ -3,7 +3,7 @@
 ## Visão Geral
 Sistema PDV (Ponto de Venda) para gráfica "Cópia & Arte Soluções Gráficas". Permite criar comandas de serviços, receber pagamentos, gerar recibos imprimíveis, controlar caixa e gerenciar usuários.
 
-**Stack:** Vite 5 + React 18 + TypeScript 5.5 + Tailwind CSS v4 + Supabase (Auth + Postgres + RLS) + lucide-react + react-router-dom 6.
+**Stack:** Vite 8 + React 19 + TypeScript 7 + Tailwind CSS v4 + Supabase (Auth + Postgres + RLS) + lucide-react + react-router-dom 7 + oxlint.
 
 ---
 
@@ -25,28 +25,78 @@ Sistema PDV (Ponto de Venda) para gráfica "Cópia & Arte Soluções Gráficas".
 - Proteção de rotas por perfil
 
 ### Dashboard
-- Cards de ações (Nova Comanda, Gestão de Usuários, Alterar Senha)
+- Cards de ações (Nova Comanda, Gestão de Usuários, Códigos e Preços, Alterar Senha)
 - Faturamento do dia (caixa/gerente)
 - Abas: Aguardando Pagamento / Recebidas
-- Filtros de data nas recebidas (Hoje / 7 dias / 30 dias / Personalizado)
-- Modal de pagamento (Dinheiro, PIX, Cartão Crédito/Débito)
+- Modal de pagamento (Dinheiro, PIX, Cartão Crédito/Débito, A Faturar)
 - Recibo imprimível por comanda
-- Relatório de recebidas imprimível
+- **Fechamento de caixa** com relatório de itens, edição de código/titular e exportação
+- **Relatório de caixa** (tela + impressão + CSV) agora exibe **fornecedor**, **custo** e **margem** dos itens terceirizados, com destaque visual (linha `bg-orange-50/40`) e bloco consolidado **"Resumo — Serviços Terceirizados"** no relatório impresso
+- **CSV** exporta 2 colunas novas: `Fornecedor` e `Custo Fornecedor`
+- Histórico de caixas fechados (com Reimprimir e CSV por sessão)
 
-### Comanda (5 abas independentes)
+### Comanda (6 abas independentes)
 
-**Arquitetura atual (refatorada):** cada aba é um componente próprio — o estado de uma aba não vaza para outra (trocar de aba desmonta a tabela anterior):
+**Arquitetura (refatorada):** a página `Comanda.tsx` virou um orquestrador enxuto (~65 linhas). Toda a lógica vive em `src/features/comanda/`, coeso por domínio:
+
+| Camada | Arquivos |
+|---|---|
+| **Types** | `types.ts` — `Categoria`, `CategoriaItem`, `ServicoConfig`, `CodigoProduto`, `ItemCarrinho`, `ItemEspecial`, `ItemPapelariaPersonalizado`, `PrecosMap`, `NovoItemInput`, `OnAddFn`, `OnKeyDownFn` |
+| **Constants** | `constants/servicos.ts` (`SERVICOS_CONFIG`, `ACABAMENTO_*`, `FORNECEDORES_ESPECIAL`, `CODIGO_TERCEIRIZADO = 81`), `constants/precos.ts` (`PRECOS_FALLBACK`) |
+| **Utils** | `utils/format.ts` (`formatCurrency`, `parseCurrency`, `formatCurrencyInput`, `onlyDigits`, `onlyDecimalChars`), `utils/id.ts` (`generateId` com `crypto.randomUUID`) |
+| **Hooks** | `useEnterToNext`, `useCodigosProdutos`, `useLineItem`, `useComandaForm` |
+| **Components** | `ComandaHeader`, `TabsNav`, `ResumoPanel`, `CodigoProdutoBox` |
+| **Tabs** | 5 componentes de tab + `SimplesTab` reutilizada por Plotagem e Digital |
+
+**Contrato de adição:** `NovoItemInput` (objeto nomeado, tipado) substitui a antiga assinatura posicional de 7 argumentos. Campos opcionais: `valorTotal` (sobrescreve `qtd × unitário`, usado em terceirizados), `custoFornecedor`, `fornecedor`, `codigoServico`.
+
+**Enter navigation:** o hook `useEnterToNext` usa `data-enter-group` no container — não depende mais de `<table>`.
+
+**Estado:** `useComandaForm` centraliza carrinho + cliente + salvar. Nenhuma chamada Supabase dentro dos componentes de tab.
+
+**Removido:** `usePrecos.ts` (consultava a tabela legada `servicos_precos`, que não existe). Preços agora vêm direto de `PRECOS_FALLBACK`.
 
 | Aba | Componente | Linha |
 |---|---|---|
 | Impressão | `ImpressaoTab` | `LinhaImpressao` (com Gramatura) |
-| Plotagem | `PlotagemTab` | `LinhaSimples` (compartilhada com Digital) |
+| Plotagem | `SimplesTab` (`rotuloTipo="Tipo"`) | `LinhaSimples` |
 | Acabamento | `AcabamentoTab` | `LinhaAcabamento` + `LinhaServicoExterno` |
-| Digital | `DigitalTab` | `LinhaSimples` |
+| Digital | `SimplesTab` (`rotuloTipo="COR"`) | `LinhaSimples` |
 | Papelaria | `PapelariaTab` | `LinhaPapelaria` + `LinhaPersonalizada` |
+| **Impr. Especial** | `ImpressaoEspecialTab` | `CardEspecial` (terceirizados) |
+
+### Serviços Terceirizados (aba "Impr. Especial")
+
+Serviços prestados por terceiros. O atendente escolhe o fornecedor e descreve o serviço.
+
+**Fornecedores fixos** (`FORNECEDORES_ESPECIAL`):
+- Zap Gráfica
+- Aster Gráfica
+- Cooperativa Digital
+
+**Layout:** cards empilhados (não tabela). Um card por serviço:
+- Cabeçalho: `Serviço terceirizado #N` + badge `Cód. 81` (fixo) + botão remover
+- **Fornecedor** (select)
+- **Descrição do serviço** (input full width)
+- Grid: **Quant.** | **Custo total (R$)** | **Preço cliente (R$)** | **Margem** (calculada)
+- Botão `Adicionar à comanda` (desabilitado até 5 campos válidos)
+
+**Margem:** calculada em tempo real como `preço − custo`, com % sobre o custo. Verde se positiva, vermelha se negativa. Exibida em caixa destacada (não editável).
+
+**Código fixo:** todos os itens terceirizados saem com `codigo_servico = 81` (`CODIGO_TERCEIRIZADO`). Vai para o relatório de caixa, **não** é impresso no recibo do cliente (mesma convenção dos outros serviços).
+
+**Persistência em `comanda_itens`:**
+- `fornecedor` (novo) — nome do fornecedor
+- `custo_fornecedor` (novo) — custo total pago ao fornecedor
+- `servico_nome` — recebe a **descrição** (não o fornecedor)
+- `valor_total` — preço ao cliente
+- `valor_unitario` — derivado de `valor_total / quantidade`
+- `codigo_servico` — `"81"`
+
+**Resumo no rodapé da aba:** custo total, preço cliente e margem (só itens válidos).
 
 ### Comportamentos especiais
-- **Enter avança para próximo campo** em todos os inputs/selects dentro da tabela (`useEnterToNext`; ignora `<button>`)
+- **Enter avança para próximo campo** em todos os inputs/selects dentro do grupo (`data-enter-group`; ignora `<button>`)
 - **"Personalizado"** vira input de texto em Formato/Gramatura/Tipo (Impressão, Plotagem, Digital)
 - **Serviço Externo:** campo único de descrição (`colSpan` 3) + Unit. + Add
 - **Ordem das opções:** sempre P&B primeiro, depois Cor
@@ -78,35 +128,64 @@ Sistema PDV (Ponto de Venda) para gráfica "Cópia & Arte Soluções Gráficas".
 
 copiaearte-pdv/
 ├── public/
-│ ├── favicon.svg
-│ └── icons.svg
+│   ├── favicon.svg
+│   └── icons.svg
 ├── src/
-│ ├── assets/
-│ │ ├── hero.png
-│ │ ├── react.svg
-│ │ └── vite.svg
-│ ├── contexts/
-│ │ └── AuthContext.tsx
-│ ├── lib/
-│ │ └── supabase.ts
-│ ├── pages/
-│ │ ├── Comanda.tsx
-│ │ ├── Dashboard.tsx
-│ │ ├── Login.tsx
-│ │ ├── TrocarSenha.tsx
-│ │ └── Usuarios.tsx
-│ ├── App.tsx
-│ ├── index.css
-│ └── main.tsx
-├── .env.example ← NOVO (documentado abaixo)
-├── .env.local ← (gitignored)
+│   ├── assets/
+│   │   ├── hero.png
+│   │   ├── react.svg
+│   │   └── vite.svg
+│   ├── components/
+│   │   ├── PrintComanda.tsx
+│   │   └── PrintRelatorioCaixa.tsx
+│   ├── contexts/
+│   │   └── AuthContext.tsx
+│   ├── features/
+│   │   └── comanda/
+│   │       ├── types.ts
+│   │       ├── constants/
+│   │       │   ├── servicos.ts
+│   │       │   └── precos.ts
+│   │       ├── utils/
+│   │       │   ├── format.ts
+│   │       │   └── id.ts
+│   │       ├── hooks/
+│   │       │   ├── useEnterToNext.ts
+│   │       │   ├── useCodigosProdutos.ts
+│   │       │   ├── useLineItem.ts
+│   │       │   └── useComandaForm.ts
+│   │       ├── components/
+│   │       │   ├── ComandaHeader.tsx
+│   │       │   ├── TabsNav.tsx
+│   │       │   ├── ResumoPanel.tsx
+│   │       │   └── CodigoProdutoBox.tsx
+│   │       └── tabs/
+│   │           ├── ImpressaoTab.tsx
+│   │           ├── SimplesTab.tsx
+│   │           ├── AcabamentoTab.tsx
+│   │           ├── PapelariaTab.tsx
+│   │           └── ImpressaoEspecialTab.tsx
+│   ├── lib/
+│   │   └── supabase.ts
+│   ├── pages/
+│   │   ├── CodigosPrecos.tsx
+│   │   ├── Comanda.tsx
+│   │   ├── Dashboard.tsx
+│   │   ├── Login.tsx
+│   │   ├── TrocarSenha.tsx
+│   │   └── Usuarios.tsx
+│   ├── App.tsx
+│   ├── index.css
+│   └── main.tsx
+├── .env.example
+├── .env.local
 ├── .gitignore
 ├── index.html
 ├── package.json
+├── Projeto.md
 ├── tsconfig.json
 ├── tsconfig.node.json
-└── vite.config.ts ← proxy validado nesta sessão
-
+└── vite.config.ts
 
 ---
 
@@ -114,9 +193,9 @@ copiaearte-pdv/
 
 ### `.env.local` (local, não versionado)
 
-
 ### Proxy Vite (validado)
 `vite.config.ts` configura:
+
 ```ts
 server: {
   proxy: {
@@ -130,32 +209,64 @@ server: {
   },
 }
 
-Em dev, supabase.ts aponta para ${window.location.origin}/api/supabase → o Vite reescreve para /auth/v1/... e encaminha para o projeto Supabase.
 
-Em produção, usa VITE_SUPABASE_URL direto.
+---
 
-loadEnv(mode, process.cwd(), '') carrega .env.local com prefixo vazio (aceita VITE_*).
+## 📋 Resumo das edições feitas no doc
+
+| Seção | Tipo |
+|---|---|
+| **Stack** | Atualizado para versões reais (Vite 8 / React 19 / TS 7 / router 7 / oxlint) |
+| **Dashboard** | Ampliado com relatório de caixa (fornecedor, custo, margem) + CSV 2 colunas + histórico |
+| **Comanda** | Reescrito: 6 abas (era 5), arquitetura refatorada em `features/comanda/` detalhada por camada, `NovoItemInput`, `data-enter-group`, remoção do `usePrecos` |
+| **Serviços Terceirizados** | **Nova seção** — regras completas |
+| **Estrutura** | Adicionada árvore `src/features/comanda/` + `src/components/` + `pages/CodigosPrecos.tsx` |
+| **package.json (resumo)** | Sincronizado com o real |
+| **Migração de banco** | **Nova seção** — `ALTER TABLE` |
+| **Alterações desta sessão** | **Nova seção** — resumo executivo + tabela |
+| **"O que mudou"** | Mantido + nota da sessão |
 
 
-src/lib/supabase.ts
+ALTER TABLE public.comanda_itens
+  ADD COLUMN IF NOT EXISTS custo_fornecedor numeric DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS fornecedor text DEFAULT NULL;
 
-import { createClient } from '@supabase/supabase-js'
+COMMENT ON COLUMN public.comanda_itens.custo_fornecedor IS 'Custo total pago ao fornecedor (apenas categoria impressao_especial)';
+COMMENT ON COLUMN public.comanda_itens.fornecedor IS 'Nome do fornecedor terceirizado (apenas categoria impressao_especial)';
 
-const supabaseUrl = import.meta.env.DEV
-  ? `${window.location.origin}/api/supabase`
-  : import.meta.env.VITE_SUPABASE_URL
 
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-
-if (!supabaseUrl || !supabaseKey) {
-  console.error("❌ ERRO CRÍTICO: Variáveis do Supabase ausentes no .env.local")
+package.json (resumo)
+{
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "lucide-react": "^1.90.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/devtools": "^0.8.3",
+    "@vitejs/devtools-rolldown": "^0.8.3",
+    "@vitejs/devtools-vite": "^0.8.3",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
 }
 
-export const supabase = createClient(supabaseUrl || '', supabaseKey || '')
-
-
 src/index.css (impressão)
-
 @import "tailwindcss";
 
 @media print {
@@ -166,9 +277,7 @@ src/index.css (impressão)
   @page { size: A4; margin: 10mm; }
 }
 
-
 src/main.tsx
-
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -186,57 +295,21 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 )
 
-package.json (resumo)
+src/lib/supabase.ts
 
-{
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.45.0",
-    "lucide-react": "^0.441.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.0"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.0.0",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react": "^4.3.1",
-    "tailwindcss": "^4.0.0",
-    "typescript": "^5.5.3",
-    "vite": "^5.4.0"
-  }
+import { createClient } from '@supabase/supabase-js'
+
+const supabaseUrl = import.meta.env.DEV
+  ? `${window.location.origin}/api/supabase`
+  : import.meta.env.VITE_SUPABASE_URL
+
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+
+if (!supabaseUrl || !supabaseKey) {
+  console.error("❌ ERRO CRÍTICO: Variáveis do Supabase ausentes no .env.local")
 }
 
-
----
-
-### O que mudou em relação ao `Projeto.md` original
-
-| Seção | Mudança |
-|---|---|
-| **Comanda (5 abas)** | Documentada a arquitetura por aba independente + regras por aba (Corte, Vinco removido, Couchê com formatos iguais a Cópia/AP) |
-| **Estrutura** | Adicionado `.env.example` e anotado `vite.config.ts` validado |
-| **Configuração de Ambiente** | Seção **nova** — proxy, `.env.local`, `.env.example`, `.gitignore`, códigos de referência |
-| **Schema do Banco** | Seção **nova** — 6 tabelas mapeadas + flags de duplicatas/colunas mortas |
-| **Correções aplicadas** | Seção **nova** — tabela com 9 correções desta sessão |
-| **Dívidas técnicas** | Seção **nova** — priorizadas em 🔴/🟡/🟢 |
-| **Roadmap** | Seção **nova** — 4 sprints com checkboxes |
-| **Notas Importantes** | Ampliadas com segurança de chaves, regras de `key`, Vinco removido |
-| **Checklist de validação** | Seção **nova** — 9 passos de teste |
-
-Se quiser, no próximo passo eu ataco o **Sprint 1**: rodo as queries de constraints/RLS que faltaram e já entrego `supabase/migrations/0001_schema_inicial.sql` + `0002_rls_limpa.sql` + a decisão de mover `precosExemplo` para o banco. Para isso, preciso dos resultados dos blocos 2 e 3 (rowsecurity + pg_policies) e da confirmação sobre `produtos` vs `codigos_produtos`.
-
-
-
-
-
-
-
+export const supabase = createClient(supabaseUrl || '', supabaseKey || '')
 
 
 

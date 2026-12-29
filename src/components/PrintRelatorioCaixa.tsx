@@ -34,6 +34,8 @@ export interface ItemRelatorioPrint {
   codigo_servico: string
   titular_cartao: string
   operador_nome?: string | null
+  fornecedor?: string | null
+  custo_fornecedor?: number | null
 }
 
 interface PrintRelatorioCaixaProps {
@@ -93,6 +95,22 @@ export default function PrintRelatorioCaixa({ caixa, itens, onClose }: PrintRela
     ? Number(caixa.diferenca)
     : valorInformado - saldoEsperadoDinheiro
 
+  // Resumo de serviços terceirizados
+  const terceirizados = itens.filter(i => i.fornecedor)
+  const totalCustoFornecedor = terceirizados.reduce(
+    (acc, i) => acc + (Number(i.custo_fornecedor) || 0),
+    0
+  )
+  const totalVendaTerceirizados = terceirizados.reduce(
+    (acc, i) => acc + (Number(i.valor_total) || 0),
+    0
+  )
+  const margemTerceirizados = totalVendaTerceirizados - totalCustoFornecedor
+  const margemTerceirizadosPct =
+    totalCustoFornecedor > 0
+      ? ((margemTerceirizados / totalCustoFornecedor) * 100).toFixed(1)
+      : '0'
+
   const dataHoraGeracao = new Date().toLocaleString('pt-BR')
 
   return (
@@ -126,7 +144,7 @@ export default function PrintRelatorioCaixa({ caixa, itens, onClose }: PrintRela
       </style>
 
       <div className="bg-white rounded-lg shadow-xl w-full max-w-6xl overflow-hidden flex flex-col my-8 print:shadow-none print:w-full print:max-w-full print:my-0 print:rounded-none">
-        
+
         {/* Barra do Modal (não imprime) */}
         <div className="bg-gray-100 p-4 border-b border-gray-200 flex justify-between items-center no-print">
           <h3 className="font-bold text-gray-800 flex items-center gap-2">
@@ -147,7 +165,7 @@ export default function PrintRelatorioCaixa({ caixa, itens, onClose }: PrintRela
 
         {/* ÁREA DE IMPRESSÃO */}
         <div className="p-8 print-relatorio-area text-black font-sans bg-white">
-          
+
           {/* Cabeçalho */}
           <div className="text-center border-b-2 border-black pb-3 mb-4">
             <h1 className="text-xl font-bold uppercase">Cópia & Arte Soluções Gráficas Ltda.</h1>
@@ -241,7 +259,15 @@ export default function PrintRelatorioCaixa({ caixa, itens, onClose }: PrintRela
                     </td>
                     <td className="py-1 px-1">{item.cliente}</td>
                     <td className="py-1 px-1 font-mono">{item.codigo_servico || '-'}</td>
-                    <td className="py-1 px-1 font-bold">{item.servico_nome}</td>
+                    <td className="py-1 px-1 font-bold">
+                      {item.servico_nome}
+                      {item.fornecedor && (
+                        <div className="text-[9px] font-normal text-orange-700">
+                          Fornecedor: {item.fornecedor}
+                          {item.custo_fornecedor != null && ` • Custo: ${formatCurrency(item.custo_fornecedor)}`}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-1 px-1 text-[10px] text-gray-700">
                       {[item.formato, item.gramatura, item.tipo_ou_cor].filter(Boolean).join(' • ')}
                     </td>
@@ -257,6 +283,27 @@ export default function PrintRelatorioCaixa({ caixa, itens, onClose }: PrintRela
               )}
             </tbody>
           </table>
+
+          {/* Resumo de Serviços Terceirizados */}
+          {terceirizados.length > 0 && (
+            <div className="mb-4 border border-orange-600 p-3 rounded text-xs">
+              <h3 className="font-bold uppercase text-orange-700 mb-2">
+                Resumo — Serviços Terceirizados
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <strong>Custo fornecedores:</strong> {formatCurrency(totalCustoFornecedor)}
+                </div>
+                <div>
+                  <strong>Venda cliente:</strong> {formatCurrency(totalVendaTerceirizados)}
+                </div>
+                <div>
+                  <strong>Margem:</strong> {formatCurrency(margemTerceirizados)}
+                  {totalCustoFornecedor > 0 && ` (${margemTerceirizadosPct}%)`}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Assinaturas */}
           <div className="grid grid-cols-2 gap-12 mt-12 pt-4 text-xs text-center">

@@ -76,6 +76,8 @@ interface ItemRelatorio {
   titular_cartao: string
   titular_pix: string
   operador_nome?: string | null
+  fornecedor?: string | null
+  custo_fornecedor?: number | null
 }
 
 const RESUMO_INICIAL: ResumoCaixa = {
@@ -317,6 +319,8 @@ export default function Dashboard() {
         titular_cartao: row.titular_cartao || '',
         titular_pix: row.titular_pix || cmd?.titular_pix || cmd?.pix_titular || '',
         operador_nome: cmd?.profiles?.nome || '',
+        fornecedor: row.fornecedor || '',
+        custo_fornecedor: row.custo_fornecedor != null ? Number(row.custo_fornecedor) : null,
       }
     })
   }, [])
@@ -448,6 +452,8 @@ export default function Dashboard() {
       'Bandeira',
       'Titular do Cartão',
       'Titular PIX',
+      'Fornecedor',
+      'Custo Fornecedor',
     ]
 
     const linhas = itens.map(i => [
@@ -470,6 +476,8 @@ export default function Dashboard() {
       esc(i.bandeira || ''),
       esc(i.titular_cartao),
       esc(i.titular_pix),
+      esc(i.fornecedor || ''),
+      esc(i.custo_fornecedor != null ? i.custo_fornecedor.toFixed(2).replace('.', ',') : ''),
     ].join(';'))
 
     const csv = '\ufeff' + [header.join(';'), ...linhas].join('\n')
@@ -1398,13 +1406,24 @@ export default function Dashboard() {
                               ? item.titular_pix
                               : ''
                           return (
-                            <tr key={item.item_id} className="hover:bg-gray-50">
+                            <tr key={item.item_id} className={`hover:bg-gray-50 ${item.fornecedor ? 'bg-orange-50/40' : ''}`}>
                               <td className="p-2 font-medium">
                                 #{String(item.numero_comanda).padStart(3, '0')}
                                 <div className="text-[11px] text-gray-500">{item.cliente}</div>
                               </td>
                               <td className="p-2">
                                 <span className="font-bold">{item.servico_nome}</span>
+                                {item.fornecedor && (
+                                  <div className="text-[11px] text-orange-700 font-medium mt-0.5">
+                                    Fornecedor: {item.fornecedor}
+                                    {item.custo_fornecedor != null && (
+                                      <span className="text-gray-500 font-normal">
+                                        {' '}• Custo: {formatCurrency(item.custo_fornecedor)}
+                                        {' '}• Margem: {formatCurrency(item.valor_total - item.custo_fornecedor)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                                 <div className="text-[11px] text-gray-500">
                                   {[item.formato, item.gramatura, item.tipo_ou_cor].filter(Boolean).join(' • ')}
                                 </div>
