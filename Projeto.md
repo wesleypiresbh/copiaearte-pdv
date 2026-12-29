@@ -20,7 +20,7 @@ Sistema PDV (Ponto de Venda) para gráfica "Cópia & Arte Soluções Gráficas".
 ## ✅ Funcionalidades Implementadas
 
 ### Autenticação
-- Login com Supabase Auth
+- Login com Supabase Auth (tela personalizada com identidade visual Cópia & Arte)
 - Troca de senha obrigatória no primeiro acesso (`profiles.must_change_password`, default `true`)
 - Proteção de rotas por perfil
 
@@ -31,7 +31,7 @@ Sistema PDV (Ponto de Venda) para gráfica "Cópia & Arte Soluções Gráficas".
 - Modal de pagamento (Dinheiro, PIX, Cartão Crédito/Débito, A Faturar)
 - Recibo imprimível por comanda
 - **Fechamento de caixa** com relatório de itens, edição de código/titular e exportação
-- **Relatório de caixa** (tela + impressão + CSV) agora exibe **fornecedor**, **custo** e **margem** dos itens terceirizados, com destaque visual (linha `bg-orange-50/40`) e bloco consolidado **"Resumo — Serviços Terceirizados"** no relatório impresso
+- **Relatório de caixa** (tela + impressão + CSV) exibe **fornecedor**, **custo** e **margem** dos itens terceirizados, com destaque visual (linha `bg-orange-50/40`) e bloco consolidado **"Resumo — Serviços Terceirizados"** no relatório impresso
 - **CSV** exporta 2 colunas novas: `Fornecedor` e `Custo Fornecedor`
 - Histórico de caixas fechados (com Reimprimir e CSV por sessão)
 
@@ -124,15 +124,24 @@ Serviços prestados por terceiros. O atendente escolhe o fornecedor e descreve o
 
 ---
 
-## 🗂️ Estrutura do Projeto
+## 🗂️ Estrutura do Projeto (fiel ao disco)
 
+```text
 copiaearte-pdv/
+├── index.html
+├── package.json
+├── package-lock.json
+├── Projeto.md
+├── README.md
 ├── public/
 │   ├── favicon.svg
 │   └── icons.svg
 ├── src/
+│   ├── App.css
+│   ├── App.tsx
 │   ├── assets/
 │   │   ├── hero.png
+│   │   ├── logoCopia.png
 │   │   ├── react.svg
 │   │   └── vite.svg
 │   ├── components/
@@ -142,61 +151,49 @@ copiaearte-pdv/
 │   │   └── AuthContext.tsx
 │   ├── features/
 │   │   └── comanda/
-│   │       ├── types.ts
-│   │       ├── constants/
-│   │       │   ├── servicos.ts
-│   │       │   └── precos.ts
-│   │       ├── utils/
-│   │       │   ├── format.ts
-│   │       │   └── id.ts
-│   │       ├── hooks/
-│   │       │   ├── useEnterToNext.ts
-│   │       │   ├── useCodigosProdutos.ts
-│   │       │   ├── useLineItem.ts
-│   │       │   └── useComandaForm.ts
 │   │       ├── components/
+│   │       │   ├── CodigoProdutoBox.tsx
 │   │       │   ├── ComandaHeader.tsx
-│   │       │   ├── TabsNav.tsx
 │   │       │   ├── ResumoPanel.tsx
-│   │       │   └── CodigoProdutoBox.tsx
-│   │       └── tabs/
-│   │           ├── ImpressaoTab.tsx
-│   │           ├── SimplesTab.tsx
-│   │           ├── AcabamentoTab.tsx
-│   │           ├── PapelariaTab.tsx
-│   │           └── ImpressaoEspecialTab.tsx
+│   │       │   └── TabsNav.tsx
+│   │       ├── constants/
+│   │       │   ├── precos.ts
+│   │       │   └── servicos.ts
+│   │       ├── hooks/
+│   │       │   ├── useCodigosProdutos.ts
+│   │       │   ├── useComandaForm.ts
+│   │       │   ├── useEnterToNext.ts
+│   │       │   └── useLineItem.ts
+│   │       ├── tabs/
+│   │       │   ├── AcabamentoTab.tsx
+│   │       │   ├── ImpressaoEspecialTab.tsx
+│   │       │   ├── ImpressaoTab.tsx
+│   │       │   ├── PapelariaTab.tsx
+│   │       │   └── SimplesTab.tsx
+│   │       ├── types.ts
+│   │       └── utils/
+│   │           ├── format.ts
+│   │           └── id.ts
+│   ├── index.css
 │   ├── lib/
 │   │   └── supabase.ts
-│   ├── pages/
-│   │   ├── CodigosPrecos.tsx
-│   │   ├── Comanda.tsx
-│   │   ├── Dashboard.tsx
-│   │   ├── Login.tsx
-│   │   ├── TrocarSenha.tsx
-│   │   └── Usuarios.tsx
-│   ├── App.tsx
-│   ├── index.css
-│   └── main.tsx
-├── .env.example
-├── .env.local
-├── .gitignore
-├── index.html
-├── package.json
-├── Projeto.md
+│   ├── main.tsx
+│   └── pages/
+│       ├── CodigosPrecos.tsx
+│       ├── Comanda.tsx
+│       ├── Dashboard.tsx
+│       ├── Login.tsx
+│       ├── TrocarSenha.tsx
+│       └── Usuarios.tsx
+├── tsconfig.app.json
 ├── tsconfig.json
 ├── tsconfig.node.json
-└── vite.config.ts
+├── vercel.json
+├── vite.config.ts
+├── .env.example        # versionado (modelo)
+├── .env.local          # gitignored
+└── .gitignore
 
----
-
-## ⚙️ Configuração de Ambiente
-
-### `.env.local` (local, não versionado)
-
-### Proxy Vite (validado)
-`vite.config.ts` configura:
-
-```ts
 server: {
   proxy: {
     '/api/supabase': {
@@ -209,33 +206,53 @@ server: {
   },
 }
 
+src/lib/supabase.ts
+import { createClient } from '@supabase/supabase-js'
 
----
+const supabaseUrl = import.meta.env.DEV
+  ? `${window.location.origin}/api/supabase`
+  : import.meta.env.VITE_SUPABASE_URL
 
-## 📋 Resumo das edições feitas no doc
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
-| Seção | Tipo |
-|---|---|
-| **Stack** | Atualizado para versões reais (Vite 8 / React 19 / TS 7 / router 7 / oxlint) |
-| **Dashboard** | Ampliado com relatório de caixa (fornecedor, custo, margem) + CSV 2 colunas + histórico |
-| **Comanda** | Reescrito: 6 abas (era 5), arquitetura refatorada em `features/comanda/` detalhada por camada, `NovoItemInput`, `data-enter-group`, remoção do `usePrecos` |
-| **Serviços Terceirizados** | **Nova seção** — regras completas |
-| **Estrutura** | Adicionada árvore `src/features/comanda/` + `src/components/` + `pages/CodigosPrecos.tsx` |
-| **package.json (resumo)** | Sincronizado com o real |
-| **Migração de banco** | **Nova seção** — `ALTER TABLE` |
-| **Alterações desta sessão** | **Nova seção** — resumo executivo + tabela |
-| **"O que mudou"** | Mantido + nota da sessão |
+if (!supabaseUrl || !supabaseKey) {
+  console.error("❌ ERRO CRÍTICO: Variáveis do Supabase ausentes no .env.local")
+}
 
+export const supabase = createClient(supabaseUrl || '', supabaseKey || '')
 
-ALTER TABLE public.comanda_itens
-  ADD COLUMN IF NOT EXISTS custo_fornecedor numeric DEFAULT NULL,
-  ADD COLUMN IF NOT EXISTS fornecedor text DEFAULT NULL;
+src/index.css (impressão)
+@import "tailwindcss";
 
-COMMENT ON COLUMN public.comanda_itens.custo_fornecedor IS 'Custo total pago ao fornecedor (apenas categoria impressao_especial)';
-COMMENT ON COLUMN public.comanda_itens.fornecedor IS 'Nome do fornecedor terceirizado (apenas categoria impressao_especial)';
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; }
+  .no-print { display: none !important; }
+  @page { size: A4; margin: 10mm; }
+}
 
+src/main.tsx
+
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
+import App from './App'
+import { AuthProvider } from './contexts/AuthContext'
+import './index.css'
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </React.StrictMode>,
+)
 
 package.json (resumo)
+
 {
   "scripts": {
     "dev": "vite",
@@ -266,50 +283,34 @@ package.json (resumo)
   }
 }
 
-src/index.css (impressão)
-@import "tailwindcss";
+Migração de Banco — Serviços Terceirizados
 
-@media print {
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; }
-  .no-print { display: none !important; }
-  @page { size: A4; margin: 10mm; }
-}
+ALTER TABLE public.comanda_itens
+  ADD COLUMN IF NOT EXISTS custo_fornecedor numeric DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS fornecedor text DEFAULT NULL;
 
-src/main.tsx
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import App from './App'
-import { AuthProvider } from './contexts/AuthContext'
-import './index.css'
+COMMENT ON COLUMN public.comanda_itens.custo_fornecedor IS 'Custo total pago ao fornecedor (apenas categoria impressao_especial)';
+COMMENT ON COLUMN public.comanda_itens.fornecedor IS 'Nome do fornecedor terceirizado (apenas categoria impressao_especial)';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
-    </BrowserRouter>
-  </React.StrictMode>,
-)
+Tela de Login
 
-src/lib/supabase.ts
+    Personalizada com o banner/logo oficial (src/assets/logoCopia.png)
 
-import { createClient } from '@supabase/supabase-js'
+    Paleta da marca (#9E1B32 vinho, #4A4A4A cinza)
 
-const supabaseUrl = import.meta.env.DEV
-  ? `${window.location.origin}/api/supabase`
-  : import.meta.env.VITE_SUPABASE_URL
+    Alternar visibilidade de senha, estados de carregamento/erro e rodapé institucional
 
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+Alterações na tabela "O que mudou" (histórico do doc)
+Seção	Mudança
+Comanda	Atualizada para 6 abas (inclui Impr. Especial). Documentada arquitetura refatorada em src/features/comanda/ + contrato NovoItemInput
+Serviços Terceirizados	Seção nova — regras, layout em cards, código 81, persistência
+Dashboard	Seção atualizada — fornecedor/custo/margem no relatório de caixa e CSV
+Login	Atualizada — identidade visual Cópia & Arte (logoCopia.png)
+Estrutura	Atualizada fiel ao disco (48 arquivos, 14 diretórios, incluindo README.md, App.css, tsconfig.app.json, vercel.json, logoCopia.png)
+package.json	Atualizado com versões reais (Vite 8, React 19, TS 7, oxlint)
+Migração de banco	Seção nova — ALTER TABLE comanda_itens
+Alterações desta sessão	Seção nova — resumo executivo
 
-if (!supabaseUrl || !supabaseKey) {
-  console.error("❌ ERRO CRÍTICO: Variáveis do Supabase ausentes no .env.local")
-}
-
-export const supabase = createClient(supabaseUrl || '', supabaseKey || '')
 
 
 
