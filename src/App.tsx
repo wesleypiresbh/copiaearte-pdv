@@ -3,6 +3,8 @@ import { useAuth } from './contexts/AuthContext'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Comanda from './pages/Comanda'
+import Orcamentos from './pages/Orcamentos'
+import OrcamentosLista from './pages/OrcamentosLista'
 import Usuarios from './pages/Usuarios'
 import TrocarSenha from './pages/TrocarSenha'
 import CodigosPrecos from './pages/CodigosPrecos'
@@ -40,6 +42,8 @@ function App() {
     <Routes>
       <Route path="/" element={<Dashboard />} />
       <Route path="/comanda" element={<Comanda />} />
+      <Route path="/orcamentos" element={<Orcamentos />} />
+      <Route path="/orcamentos-lista" element={<OrcamentosLista />} />
       <Route path="/usuarios" element={<Usuarios />} />
       <Route path="/codigos-precos" element={<CodigosPrecos />} />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import {
   LogOut, FileText, Clock, Users, DollarSign, X, CheckCircle2,
   Key, Unlock, Lock, Wallet, Banknote, CreditCard, QrCode, AlertTriangle,
-  Printer, Download, History, ClipboardList, Save, RotateCcw, Tag
+  Printer, Download, History, ClipboardList, Save, RotateCcw, Tag, FileSearch
 } from 'lucide-react'
 import PrintComanda from '../components/PrintComanda'
 import PrintRelatorioCaixa from '../components/PrintRelatorioCaixa'
@@ -113,7 +113,6 @@ export default function Dashboard() {
   const [comandasAbertas, setComandasAbertas] = useState<ComandaAberta[]>([])
   const [comandasRecebidas, setComandasRecebidas] = useState<ComandaAberta[]>([])
   const [abaAtiva, setAbaAtiva] = useState<'aguardando' | 'recebidas'>('aguardando')
-
   const [comandaSelecionada, setComandaSelecionada] = useState<ComandaAberta | null>(null)
   const [formaPagamento, setFormaPagamento] = useState('Dinheiro')
   const [bandeira, setBandeira] = useState('')
@@ -175,7 +174,7 @@ export default function Dashboard() {
   }
 
   const parseCurrency = (str: string) =>
-    parseFloat(str.replace(/\./g, '').replace(',', '.')) || 0
+    parseFloat(str.replace(/./g, '').replace(',', '.')) || 0
 
   // ==========================================
   // BUSCA DE DADOS
@@ -192,18 +191,15 @@ export default function Dashboard() {
 
   const fetchComandasRecebidas = useCallback(async () => {
     if (!isCaixaOuGerente) return
-
     const hojeInicio = new Date()
     hojeInicio.setHours(0, 0, 0, 0)
     const hojeISO = hojeInicio.toISOString()
-
     const { data } = await supabase
       .from('comandas')
       .select('*, profiles(nome)')
       .eq('status', 'paga')
       .gte('pago_em', hojeISO)
       .order('pago_em', { ascending: false })
-
     if (data) {
       setComandasRecebidas(data as any)
       const total = (data as any[]).reduce((acc, c) => acc + (Number(c.total) || 0), 0)
@@ -220,7 +216,6 @@ export default function Dashboard() {
       return
     }
     setCarregandoCaixa(true)
-
     const { data, error } = await supabase
       .from('caixas')
       .select('*, operador_abertura:profiles!operador_abertura_id(nome)')
@@ -228,9 +223,7 @@ export default function Dashboard() {
       .order('aberto_em', { ascending: false })
       .limit(1)
       .maybeSingle()
-
     if (error) console.error('Erro ao buscar caixa ativo:', error)
-
     setCaixaAtivo(data as any)
     setCarregandoCaixa(false)
   }, [isCaixaOuGerente])
@@ -241,23 +234,18 @@ export default function Dashboard() {
       .select('total, forma_pagamento')
       .eq('caixa_id', caixaId)
       .eq('status', 'paga')
-
     if (!data) return
-
     const resumo = data.reduce((acc: ResumoCaixa, cmd: any) => {
       const valor = Number(cmd.total) || 0
       acc.totalVendas += valor
       acc.qtdComandas += 1
-
       const fp = String(cmd.forma_pagamento || '').toLowerCase()
       if (fp.includes('dinheiro')) acc.dinheiro += valor
       else if (fp.includes('pix')) acc.pix += valor
       else if (fp.includes('crédito') || fp.includes('credito') || fp.includes('créd')) acc.credito += valor
       else if (fp.includes('débito') || fp.includes('debito') || fp.includes('deb')) acc.debito += valor
-
       return acc
     }, { ...RESUMO_INICIAL })
-
     setResumoCaixa(resumo)
   }, [])
 
@@ -265,11 +253,7 @@ export default function Dashboard() {
     if (!isCaixaOuGerente) return
     const { data } = await supabase
       .from('caixas')
-      .select(`
-        *,
-        operador_abertura:profiles!operador_abertura_id(nome),
-        operador_fechamento:profiles!operador_fechamento_id(nome)
-      `)
+      .select(`*, operador_abertura:profiles!operador_abertura_id(nome), operador_fechamento:profiles!operador_fechamento_id(nome)`)
       .eq('status', 'fechado')
       .order('fechado_em', { ascending: false })
       .limit(30)
@@ -283,20 +267,15 @@ export default function Dashboard() {
       .eq('caixa_id', caixaId)
       .eq('status', 'paga')
       .order('numero', { ascending: true })
-
     if (comandasError) throw comandasError
     if (!comandasData || comandasData.length === 0) return []
-
     const comandaIds = comandasData.map(c => c.id)
     const comandasMap = new Map<string, any>(comandasData.map(c => [c.id, c]))
-
     const { data: itensData, error: itensError } = await supabase
       .from('comanda_itens')
       .select('*')
       .in('comanda_id', comandaIds)
-
     if (itensError) throw itensError
-
     return (itensData || []).map((row: any) => {
       const cmd: any = comandasMap.get(row.comanda_id)
       return {
@@ -355,7 +334,6 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!isCaixaOuGerente) return
-
     const channel = supabase
       .channel('dashboard-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'comandas' }, () => {
@@ -368,7 +346,6 @@ export default function Dashboard() {
         fetchCaixasFechados()
       })
       .subscribe()
-
     return () => {
       supabase.removeChannel(channel)
     }
@@ -393,7 +370,6 @@ export default function Dashboard() {
     setItensRelatorio(prev => {
       const alvo = prev.find(i => i.item_id === itemId)
       if (!alvo) return prev
-
       return prev.map(i => {
         if (i.item_id === itemId) {
           return { ...i, [campo]: valor }
@@ -431,7 +407,6 @@ export default function Dashboard() {
 
   const exportarCSV = (itens: ItemRelatorio[], caixa: CaixaSessao) => {
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
-
     const header = [
       'Caixa ID',
       'Data Caixa',
@@ -455,7 +430,6 @@ export default function Dashboard() {
       'Fornecedor',
       'Custo Fornecedor',
     ]
-
     const linhas = itens.map(i => [
       esc(caixa.id),
       esc(formatDate(caixa.aberto_em)),
@@ -479,7 +453,6 @@ export default function Dashboard() {
       esc(i.fornecedor || ''),
       esc(i.custo_fornecedor != null ? i.custo_fornecedor.toFixed(2).replace('.', ',') : ''),
     ].join(';'))
-
     const csv = '\ufeff' + [header.join(';'), ...linhas].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -537,10 +510,8 @@ export default function Dashboard() {
     e.preventDefault()
     setErroCaixa(null)
     if (!session?.user?.id) return
-
     const valor = parseCurrency(valorAberturaInput)
     if (valor < 0) return setErroCaixa('Informe um valor de abertura válido.')
-
     setSalvandoCaixa(true)
     try {
       const { error } = await supabase.from('caixas').insert({
@@ -550,7 +521,6 @@ export default function Dashboard() {
         status: 'aberto',
       })
       if (error) throw error
-
       setIsAbrirCaixaOpen(false)
       setValorAberturaInput('0,00')
       setObservacaoCaixa('')
@@ -577,7 +547,6 @@ export default function Dashboard() {
     e.preventDefault()
     setErroCaixa(null)
     if (!caixaRelatorio || !session?.user?.id) return
-
     const itemCartaoSemTitular = itensRelatorio.find(i =>
       String(i.forma_pagamento || '').toLowerCase().includes('cart') &&
       !i.titular_cartao.trim()
@@ -588,7 +557,6 @@ export default function Dashboard() {
       )
       return
     }
-
     const itemPixSemTitular = itensRelatorio.find(i =>
       String(i.forma_pagamento || '').toLowerCase().includes('pix') &&
       !i.titular_pix.trim()
@@ -599,15 +567,12 @@ export default function Dashboard() {
       )
       return
     }
-
     const informado = parseCurrency(valorFechamentoInput)
     const saldoEsperadoDinheiro = Number(caixaRelatorio.valor_abertura) + resumoCaixa.dinheiro
     const diferenca = informado - saldoEsperadoDinheiro
-
     setSalvandoCaixa(true)
     try {
       await salvarItensRelatorioNoBanco(itensRelatorio)
-
       const { data: updated, error } = await supabase
         .from('caixas')
         .update({
@@ -622,10 +587,8 @@ export default function Dashboard() {
         .eq('id', caixaRelatorio.id)
         .select('id')
         .single()
-
       if (error) throw error
       if (!updated) throw new Error('Nenhum caixa foi atualizado. Verifique as permissões RLS.')
-
       setIsFecharCaixaOpen(false)
       setCaixaRelatorio(null)
       setValorFechamentoInput('0,00')
@@ -646,30 +609,24 @@ export default function Dashboard() {
   const handlePagarComanda = async () => {
     if (!comandaSelecionada) return
     setErroPagamento(null)
-
     if (!caixaAtivo) {
       alert('É necessário abrir o caixa antes de receber pagamentos.')
       setIsAbrirCaixaOpen(true)
       return
     }
-
     if (isCartao && !bandeira) {
       setErroPagamento('Selecione a bandeira do cartão.')
       return
     }
-
     if (isPix && !titularPix.trim()) {
       setErroPagamento('Informe o nome do titular/pagador do PIX.')
       return
     }
-
     if (isAFaturar && !faturarCliente.trim()) {
       setErroPagamento('Informe o cliente para faturamento.')
       return
     }
-
     setProcessandoPagamento(true)
-
     try {
       if (isAFaturar) {
         const { error } = await supabase
@@ -682,7 +639,6 @@ export default function Dashboard() {
             data_vencimento: faturarVencimento || null,
           })
           .eq('id', comandaSelecionada.id)
-
         if (error) throw error
         setComandaSelecionada(null)
         setFormaPagamento('Dinheiro')
@@ -694,7 +650,6 @@ export default function Dashboard() {
         await fetchComandasRecebidas()
         return
       }
-
       const payload: Record<string, any> = {
         status: 'paga',
         forma_pagamento: formaPagamento,
@@ -704,14 +659,11 @@ export default function Dashboard() {
         caixa_id: caixaAtivo.id,
         pago_em: new Date().toISOString(),
       }
-
       const { error } = await supabase
         .from('comandas')
         .update(payload)
         .eq('id', comandaSelecionada.id)
-
       if (error) throw error
-
       if (imprimirAposPagar) {
         setComandaParaImprimir(comandaSelecionada.id)
       }
@@ -740,7 +692,6 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
-
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 bg-white p-6 rounded-lg shadow-sm border border-gray-100 gap-4">
           <div>
@@ -779,7 +730,6 @@ export default function Dashboard() {
                   </p>
                 </div>
               </div>
-
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
@@ -790,7 +740,6 @@ export default function Dashboard() {
                 >
                   <History size={16} /> Relatórios ({caixasFechados.length})
                 </button>
-
                 {caixaAtivo ? (
                   <button
                     onClick={handleIniciarFechamento}
@@ -813,7 +762,6 @@ export default function Dashboard() {
                 )}
               </div>
             </div>
-
             {caixaAtivo && (
               <div className="p-6 grid grid-cols-2 md:grid-cols-6 gap-4">
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
@@ -842,7 +790,6 @@ export default function Dashboard() {
                 </div>
               </div>
             )}
-
             {/* Histórico de Caixas Fechados / Relatórios */}
             {mostrarHistoricoCaixas && (
               <div className="border-t border-gray-200 p-6 bg-gray-50">
@@ -852,7 +799,6 @@ export default function Dashboard() {
                     Relatórios de Caixas Fechados
                   </h3>
                 </div>
-
                 {caixasFechados.length === 0 ? (
                   <p className="text-sm text-gray-500">Nenhum caixa fechado ainda.</p>
                 ) : (
@@ -930,6 +876,24 @@ export default function Dashboard() {
             </Link>
           )}
 
+          {/* ====== CARD: NOVO ORÇAMENTO (todos os perfis) ====== */}
+          <Link to="/orcamentos" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
+            <div className="bg-amber-100 p-3 rounded-full mb-3 group-hover:bg-amber-200 transition-colors">
+              <ClipboardList size={28} className="text-amber-600" />
+            </div>
+            <span className="text-lg font-semibold text-gray-700">Orçamentos</span>
+            <span className="text-sm text-gray-400 mt-1">Cotações para clientes</span>
+          </Link>
+
+          {/* ====== CARD: ORÇAMENTOS SALVOS (todos os perfis) ====== */}
+          <Link to="/orcamentos-lista" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
+            <div className="bg-sky-100 p-3 rounded-full mb-3 group-hover:bg-sky-200 transition-colors">
+              <FileSearch size={28} className="text-sky-600" />
+            </div>
+            <span className="text-lg font-semibold text-gray-700">Orçamentos Salvos</span>
+            <span className="text-sm text-gray-400 mt-1">Aprovar, cancelar, converter</span>
+          </Link>
+
           {perfil?.role === 'gerente' && (
             <Link to="/usuarios" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
               <div className="bg-purple-100 p-3 rounded-full mb-3 group-hover:bg-purple-200 transition-colors">
@@ -939,7 +903,6 @@ export default function Dashboard() {
               <span className="text-sm text-gray-400 mt-1">Gerenciar a equipe</span>
             </Link>
           )}
-
           {perfil?.role === 'gerente' && (
             <Link to="/codigos-precos" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
               <div className="bg-orange-100 p-3 rounded-full mb-3 group-hover:bg-orange-200 transition-colors">
@@ -949,7 +912,6 @@ export default function Dashboard() {
               <span className="text-sm text-gray-400 mt-1">Gerenciar tabela de preços</span>
             </Link>
           )}
-
           <Link to="/trocar-senha" className="bg-white p-6 rounded-lg shadow-sm hover:shadow-md transition-shadow border border-gray-100 flex flex-col items-center justify-center h-40 text-center group">
             <div className="bg-gray-100 p-3 rounded-full mb-3 group-hover:bg-gray-200 transition-colors">
               <Key size={28} className="text-gray-600" />
@@ -957,7 +919,6 @@ export default function Dashboard() {
             <span className="text-lg font-semibold text-gray-700">Alterar Senha</span>
             <span className="text-sm text-gray-400 mt-1">Segurança da conta</span>
           </Link>
-
           {isCaixaOuGerente && (
             <div className="bg-white p-6 rounded-lg shadow-sm border border-green-200 bg-green-50 flex flex-col items-center justify-center h-40 text-center">
               <div className="bg-green-200 p-3 rounded-full mb-3">
@@ -987,7 +948,6 @@ export default function Dashboard() {
                   {comandasAbertas.length}
                 </span>
               </button>
-
               <button
                 onClick={() => setAbaAtiva('recebidas')}
                 className={`py-3 px-4 text-sm font-bold flex items-center justify-center gap-2 border-b-2 transition-colors ${
@@ -1003,7 +963,6 @@ export default function Dashboard() {
                 </span>
               </button>
             </div>
-
             {/* Conteúdo: Aguardando Pagamento */}
             {abaAtiva === 'aguardando' && (
               <div className="max-h-[420px] overflow-y-auto">
@@ -1066,7 +1025,6 @@ export default function Dashboard() {
                 )}
               </div>
             )}
-
             {/* Conteúdo: Recebidas */}
             {abaAtiva === 'recebidas' && (
               <div className="max-h-[420px] overflow-y-auto">
@@ -1112,7 +1070,6 @@ export default function Dashboard() {
             )}
           </div>
         )}
-
       </div>
 
       {/* MODAL DE PAGAMENTO */}
@@ -1128,25 +1085,21 @@ export default function Dashboard() {
                 <X size={20} />
               </button>
             </div>
-
             <div className="p-6 space-y-4">
               <div className="text-center pb-4 border-b border-gray-100">
                 <p className="text-sm text-gray-500 mb-1">Cliente: <strong className="text-gray-800">{comandaSelecionada.cliente}</strong></p>
                 <p className="text-3xl font-bold text-green-600">{formatCurrency(comandaSelecionada.total)}</p>
               </div>
-
               {comandaSelecionada.a_faturar && (
                 <div className="bg-yellow-50 border border-yellow-200 text-yellow-800 p-3 rounded text-xs">
                   Comanda já faturada para <strong>{comandaSelecionada.cliente_faturamento || comandaSelecionada.faturar_cliente || comandaSelecionada.cliente}</strong>. Receba o pagamento normalmente abaixo (ou selecione "A Faturar" novamente para atualizar cliente e vencimento).
                 </div>
               )}
-
               {erroPagamento && (
                 <div className="bg-red-100 text-red-700 p-2 rounded text-xs text-center font-medium">
                   {erroPagamento}
                 </div>
               )}
-
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Forma de Pagamento</label>
                 <select
@@ -1163,7 +1116,6 @@ export default function Dashboard() {
                   ))}
                 </select>
               </div>
-
               {isCartao && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Bandeira</label>
@@ -1179,7 +1131,6 @@ export default function Dashboard() {
                   </select>
                 </div>
               )}
-
               {isPix && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Nome do Titular (Pagador PIX) *</label>
@@ -1192,7 +1143,6 @@ export default function Dashboard() {
                   />
                 </div>
               )}
-
               {isAFaturar && (
                 <div className="space-y-3 bg-yellow-50 p-3 rounded border border-yellow-200">
                   <div>
@@ -1216,7 +1166,6 @@ export default function Dashboard() {
                   </div>
                 </div>
               )}
-
               <div className="flex items-center gap-2 bg-gray-50 p-3 rounded">
                 <input
                   type="checkbox"
@@ -1230,7 +1179,6 @@ export default function Dashboard() {
                 </label>
               </div>
             </div>
-
             <div className="bg-gray-50 p-4 border-t border-gray-200 flex gap-3">
               <button
                 onClick={() => setComandaSelecionada(null)}
@@ -1323,14 +1271,12 @@ export default function Dashboard() {
                 <X size={20} />
               </button>
             </div>
-
             <form onSubmit={handleFecharCaixa} className="flex-1 overflow-y-auto p-6 space-y-6">
               {erroCaixa && (
                 <div className="bg-red-100 text-red-700 p-3 rounded text-sm text-center font-medium">
                   {erroCaixa}
                 </div>
               )}
-
               {caixaRelatorio.status === 'aberto' && (
                 <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-2 text-sm">
                   <div className="flex justify-between">
@@ -1352,7 +1298,6 @@ export default function Dashboard() {
                   </div>
                 </div>
               )}
-
               <div>
                 <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
                   <h4 className="font-bold text-gray-800 text-sm">
@@ -1375,7 +1320,6 @@ export default function Dashboard() {
                     </button>
                   </div>
                 </div>
-
                 {carregandoItens ? (
                   <p className="text-sm text-gray-500 py-4 text-center">Carregando itens...</p>
                 ) : itensRelatorio.length === 0 ? (
@@ -1478,7 +1422,6 @@ export default function Dashboard() {
                   * Titular é obrigatório para pagamentos em Crédito/Débito (titular do cartão) e PIX (titular/pagador do PIX).
                 </p>
               </div>
-
               {caixaRelatorio.status === 'aberto' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-200">
                   <div className="space-y-3">
@@ -1523,7 +1466,6 @@ export default function Dashboard() {
                 </div>
               )}
             </form>
-
             <div className="bg-gray-50 p-4 border-t border-gray-200 flex justify-end gap-3 shrink-0">
               <button
                 type="button"
@@ -1535,7 +1477,6 @@ export default function Dashboard() {
               >
                 Fechar
               </button>
-
               {caixaRelatorio.status === 'aberto' ? (
                 <button
                   type="button"
